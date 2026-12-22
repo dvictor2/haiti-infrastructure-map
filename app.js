@@ -1,9 +1,9 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261222j';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261222j';
-import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261222j';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261222k';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261222k';
+import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261222k';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -537,7 +537,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261222j`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261222k`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1595,7 +1595,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261222j')
+  import('./tunnel3d.js?v=20261222k')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1676,7 +1676,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261222j')
+  const load = (start) => import('./walk3d.js?v=20261222k')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -3736,7 +3736,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261222j').then((m) => {
+  import('./tour.js?v=20261222k').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -4338,7 +4338,7 @@ function maybeLoadReal() {
   if (maybeLoadReal.started || !state.terrain || !BLD.getTile || map.getZoom() < (PHONE.matches ? 16.2 : 16) - 0.4) return;
   maybeLoadReal.started = true;
   map.off('zoom', maybeLoadReal);
-  import('./buildings3d.js?v=20261222j')
+  import('./buildings3d.js?v=20261222k')
     .then((m) => {
       realBld = m.addBuildings3D(map, { getTile: BLD.getTile, before: 'st-road-names', phone: PHONE.matches, roofPhoto: BLD.roofPhoto });
       // The blocks stop where the drawn buildings take over. A clean switch, not a fade: half-transparent blocks
@@ -4455,7 +4455,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261222j')
+  import('./models3d.js?v=20261222k')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4485,7 +4485,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261222j')
+  cap3dPromise ??= import('./cap3d.js?v=20261222k')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,

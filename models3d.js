@@ -57,8 +57,7 @@ const SHADOW_LEN = SUN_FLAT / SUN.y; // metres of shadow per metre of height (ab
 const SUN_LIGHT = 2.8, FILL_LIGHT = 1.35, SKY_LIGHT = 0.18; // the sky's light comes from FILL_LIGHT; the sky picture only adds shine
 
 // The sky the models reflect and are lit by: a blue dome, a pale horizon, warm ground and a sun disc, blurred
-// once into an environment map (no file to download). Only for shine: the models look right without it. Built in the layer's prerender, see addModels3D.
-let ENV = null;
+// once into an environment map (no file to download). Only for shine: the models look right without it. For the walk and the tour, which have their own canvas.
 export function buildEnv(renderer) {
   const sky = new THREE.Scene();
   const geo = new THREE.SphereGeometry(40, 32, 16);
@@ -79,6 +78,32 @@ export function buildEnv(renderer) {
   pmrem.dispose();
   geo.dispose();
   return tex;
+}
+
+// On the map itself (not in the walk, the tour or the tunnel ride) the models carry plain matt light and no sky
+// picture. The map shares its graphics context with them, and on an Android phone everything there with
+// MeshStandardMaterial and the sky picture came out solid black, while the plain-lit houses and the bridge were
+// right. The shared originals stay as they are: each gets one plain copy. See docs/3d-handover.md.
+const PLAIN = new WeakMap();
+export function plain(src) {
+  if (!src.isMeshStandardMaterial) return src;
+  if (!PLAIN.has(src)) {
+    const m = new THREE.MeshLambertMaterial();
+    THREE.Material.prototype.copy.call(m, src); // sides, vertex colours, see-through, cut-outs
+    for (const k of ['map', 'alphaMap', 'aoMap', 'aoMapIntensity', 'emissiveMap', 'emissiveIntensity', 'normalMap', 'flatShading']) m[k] = src[k];
+    m.color.copy(src.color).multiplyScalar(1 - src.metalness);
+    m.emissive.copy(src.emissive);
+    m.onBeforeCompile = src.onBeforeCompile;
+    src.addEventListener('dispose', () => m.dispose());
+    PLAIN.set(src, m);
+  }
+  return PLAIN.get(src);
+}
+export function mapLook(scene) {
+  scene.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(plain) : plain(o.material); });
+  // The soft light the sky picture used to add.
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.62, 0.72, 0.92), new THREE.Color(0.55, 0.53, 0.48), Math.PI * SKY_LIGHT));
+  return scene;
 }
 
 function lights(scene) {
@@ -732,7 +757,7 @@ async function buildShip({ dock, sea }, ctx) {
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
 export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222j').then((m) => m.BUILD[type](site, ctx, KIT));
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222k').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip, town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 
 // ---------------------------------------------------------------------------
@@ -801,11 +826,11 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
       renderer.autoClear = false;
       renderer.toneMapping = THREE.NeutralToneMapping; // bright whites roll off instead of clipping flat
     },
-    // The sky map is drawn once into its own textures. MapLibre calls prerender before it starts the frame's
-    // own drawing and puts its GL state back afterwards, which makes this the safe place to do it.
+    // Pictures of models are drawn here. MapLibre calls prerender before it starts the frame's own drawing and puts
+    // its GL state back afterwards. It hands over with colour mixing on, so three.js must start from a known state.
     prerender() {
-      if (!renderer || (ENV && !jobs.length)) return;
-      ENV ??= buildEnv(renderer);
+      if (!renderer || !jobs.length) return;
+      renderer.resetState();
       for (const job of jobs.splice(0)) job();
       renderer.resetState();
     },
@@ -819,15 +844,11 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
           // First time near this place: load its models (the next frames draw it once they arrive).
           s.state = 'loading';
           BUILDERS[s.type](s, s.ctx)
-            .then((built) => (Object.assign(s, built, { state: 'ready', readyAt: performance.now(), start: performance.now() - built.t0 * 1000 }), tidy())) // tidy: perhaps you left while it was being built
+            .then((built) => (mapLook(built.scene), Object.assign(s, built, { state: 'ready', readyAt: performance.now(), start: performance.now() - built.t0 * 1000 }), tidy())) // tidy: perhaps you left while it was being built
             .catch((e) => ((s.state = 'failed'), console.warn(`3D models for ${s.type} not loaded:`, e)));
           continue;
         }
         if (s.state !== 'ready') continue;
-        if (ENV && s.scene.environment !== ENV) {
-          s.scene.environment = ENV;
-          s.scene.environmentIntensity = SKY_LIGHT;
-        }
         // Places on the water sit at sea level; the rest sit on the terrain under their origin.
         if (s.seaLevel) s.elev0 = 0;
         else s.elev0 = 0, s.elev0 = s.ctx.ground([0, 0]);
@@ -849,10 +870,9 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
     },
   };
   // A phone that takes the graphics memory back (another app, a locked screen) makes the map start its drawing
-  // again without this layer: put it back, with a fresh sky.
+  // again without this layer: put it back.
   map.on('style.load', () => {
     if (map.getLayer(layer.id)) return;
-    ENV = null;
     map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
   });
   window.__m3dSites = sites; // for tests and debugging
