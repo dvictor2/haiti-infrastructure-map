@@ -1,7 +1,7 @@
 // Pictures of the app: which picture stands for which kind of thing, and the pieces of page that show them.
 // The files are assets/pics/NAME-960.webp (covers) and NAME-480.webp (windows), made from our own 3D by
 // tools/look/3d/pics.mjs. What is used where, and what has no picture on purpose: docs/pictures.md.
-import { t } from './i18n.js?v=20261222l';
+import { t } from './i18n.js?v=20261222m';
 
 // Only proposals get a picture. Kinds that are missing here have no good 3D yet and stay without one.
 const OF_KIND = {

@@ -1,9 +1,9 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261222l';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261222l';
-import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261222l';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261222m';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261222m';
+import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261222m';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -223,8 +223,6 @@ const style = {
   // A round Earth when zoomed out (it flattens to a normal map as you zoom in), with sky and haze at the horizon.
   projection: { type: 'globe' },
   sky: skyOf(state.base === 'satellite'),
-  // One sun for the 3D buildings, in the east-south-east like the sun in models3d.js.
-  light: { anchor: 'map', position: [1.3, 110, 40], intensity: 0.45, color: '#fff6e8' },
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sources: {
     satellite: FREE_PHOTO ? {
@@ -403,9 +401,6 @@ const isPoint = geomIs('Point');
 const inCats = (list) => ['in', ['get', 'category'], ['literal', list]];
 const tierIs = (t) => ['==', ['get', 'tier'], t];
 
-// The zoom from which today's buildings are drawn (see maybeLoadBuildings). Phones start a little closer.
-const BLD_FROM = PHONE.matches ? 15 : 14.3;
-
 // Each data layer: id → base filter. Visibility/department filters are added on top.
 const CAPITAL = 71; // Port-au-Prince
 const DATA_LAYERS = [
@@ -431,10 +426,6 @@ const DATA_LAYERS = [
   { id: 'labels-national', filter: ['all', isPoint, tierIs('national'), ['!', inCats(INFRA)]], type: 'symbol', minzoom: 4.8, layout: { 'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'id'], CAPITAL], '', ['==', ['get', 'category'], 'city'], ['get', 'name'], ''], 8.2, ['case', ['==', ['get', 'id'], CAPITAL], '', ['get', 'name']], 9, ['get', 'name']], 'symbol-sort-key': ['match', ['get', 'category'], 'city', 1, 2], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, PHONE.matches ? 10 : 11, 10, 14.5], ...(PHONE.matches ? { 'text-variable-anchor-offset': EDGE_ANCHORS } : { 'text-variable-anchor': NAME_ANCHORS, 'text-radial-offset': 0.8 }), 'text-max-width': ['step', ['zoom'], PHONE.matches ? 6 : 10, 7.5, 10], 'text-optional': true }, paint: { 'text-color': ['match', ['get', 'category'], 'water', '#A5F3FC', 'site', '#FED7AA', '#FFFFFF'], 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
   // On the whole-country view five routes meet at the capital and would crowd its name out, so it always shows, over the bay.
   { id: 'labels-capital', filter: ['==', ['get', 'id'], CAPITAL], type: 'symbol', maxzoom: 9, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11.5, 9, 14], 'text-anchor': 'bottom-right', 'text-offset': [-0.35, -0.3], 'text-max-width': 20, 'text-allow-overlap': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
-  // In 3D a building in front of a line hides that stretch of it. This repeats every plan line as a row of dots in
-  // the line's colour, drawn over the buildings, so a route can still be followed through a town. Shown only while
-  // the 3D buildings are (see syncBuildings); on the line itself the dots are the line's own colour and vanish.
-  { id: 'lines-over', filter: ['all', isLine, ['!', inCats(['ferry', 'border'])]], type: 'symbol', minzoom: BLD_FROM + 0.4, layout: { visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 14, 'icon-image': 'line-dot', 'icon-size': ['match', ['get', 'tier'], 'national', 1, 0.7], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0 }, paint: { 'icon-color': catColor, 'icon-opacity': 0.92 } },
 ];
 const INTERACTIVE = ['route-badges', 'route-badges-near', 'icons-plan-major', 'icons-plan-minor', 'icons-dev-main', 'icons-dev-minor', 'haz-quakes', 'dev-points-main', 'dev-points-minor', 'points-infra', 'points-national', 'points-local', 'dev-lines-solid', 'dev-lines-dashed', 'lines-dashed', 'lines-national', 'lines-local', 'water-fill', 'site-fill', 'dev-fill', 'haz-storms'];
 
@@ -493,7 +484,6 @@ function themeMap() {
   set(['casing-local', 'casing-national', 'casing-dashed'], 'line-color', c('#ffffff', 'rgba(5,7,10,0.6)'));
   set(['lines-local', 'lines-national', 'lines-dashed', 'sel-glow', 'sel-line'], 'line-color', cat);
   set(['labels-lines-local', 'labels-infra', 'labels-lines'], 'text-color', cat);
-  set('lines-over', 'icon-color', cat);
   set('points-infra', 'circle-color', c('#ffffff', '#14171C'));
   set('points-infra', 'circle-stroke-color', cat);
   set('points-local', 'circle-color', c('#ffffff', '#CBD5E1'));
@@ -537,7 +527,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261222l`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261222m`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -577,7 +567,6 @@ map.on('load', async () => {
   map.addLayer({ id: 'dept-line', type: 'line', source: 'depts', paint: { 'line-color': '#ffffff', 'line-opacity': 0.32, 'line-width': 1, 'line-dasharray': [3, 2] } });
   map.addLayer({ id: 'dept-focus', type: 'line', source: 'depts', filter: ['==', ['get', 'name'], ''], paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-opacity': 0.9 } });
 
-  addLineDot();
   for (const L of DATA_LAYERS) {
     if (L.type === 'symbol') continue;
     map.addLayer({ id: L.id, type: L.type, source: 'plan', filter: L.filter, ...(L.minzoom ? { minzoom: L.minzoom } : {}), ...(L.maxzoom ? { maxzoom: L.maxzoom } : {}), ...(L.layout ? { layout: L.layout } : {}), paint: L.paint });
@@ -765,7 +754,7 @@ const ZOOM_SPLIT = 9;
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
 // Relief is drawn 1.5 times taller from afar, so the mountains read on the national map, and at true height
-// up close, where real-size things (buildings, 3D models) stand on it. It eases between the two as you zoom.
+// up close, where real-size things (the 3D places) stand on it. It eases between the two as you zoom.
 const RELIEF = { far: 1.5, near: 1, from: 12, to: 13.5 };
 function reliefAt(zoom) {
   const x = Math.max(0, Math.min(1, (zoom - RELIEF.from) / (RELIEF.to - RELIEF.from)));
@@ -1595,7 +1584,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261222l')
+  import('./tunnel3d.js?v=20261222m')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1676,7 +1665,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261222l')
+  const load = (start) => import('./walk3d.js?v=20261222m')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -3736,7 +3725,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261222l').then((m) => {
+  import('./tour.js?v=20261222m').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -4258,7 +4247,7 @@ function addIconLayers() {
 }
 
 // ===========================================================================
-// Up close: today's buildings (OpenStreetMap), gentle flow pulses on national routes, and a slow
+// Up close: today's buildings (flat, on the street map), gentle flow pulses on national routes, and a slow
 // orbiting "3D view" over the real terrain. (Hand-made block models of plan objects were tried and removed:
 // they looked crude. Realistic models, if added later, should come from proper 3D artwork.)
 // ===========================================================================
@@ -4277,24 +4266,19 @@ function addModels() {
   maybeLoadCap3d();
 }
 
-// Today's buildings, nationwide: every building mapped in Haiti (OpenStreetMap, Google and Microsoft, gathered by
-// Overture Maps) as a coloured block on the photo and on the street map. The outlines are real. The heights and
-// roof colours are ESTIMATES (almost no building in Haiti has a recorded height): see tools/build-buildings.mjs,
-// which cuts the files in data/buildings. Nothing is fetched until the map is zoomed in close.
-//   h height and m base in decimetres, c roof colour 0-5, x = stands on a 3D model place (left out).
-// roofPhoto: up close, roofs are painted with the satellite photo (and roofs the photo shows as trees are left out).
-// Set it to false to use plain roof colours only.
-const BLD = { dir: 'data/buildings/', v: '20261116a', from: BLD_FROM, roofPhoto: true };
-// One calm colour for every building (mixed random roof colours looked cluttered).
-const ROOF = '#e4dfd3';
+// Today's buildings: the real outline of every building mapped in Haiti (OpenStreetMap, Google and Microsoft, gathered
+// by Overture Maps; files cut by tools/build-buildings.mjs), drawn flat on the street map while 3D is off. On the photo
+// and in 3D there are none, and nothing is fetched: only things of the plan stand up in 3D.
+// (They used to stand as 3D blocks and houses, buildings3d.js: removed on 2026-12-22, they looked crude.)
+//   x = stands on a 3D model place (left out).
+const BLD = { dir: 'data/buildings/', v: '20261116a', from: PHONE.matches ? 15 : 14.3 };
+const flatBuildings = () => !state.terrain && state.base !== 'satellite';
 const loadScript = (src) => new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'), { src, onload: ok, onerror: () => fail(new Error('could not load ' + src)) })));
 function maybeLoadBuildings() {
-  if (maybeLoadBuildings.started || map.getZoom() < BLD.from - 1) return;
+  const before = 'st-road-names'; // under every name, icon and point of the map
+  if (maybeLoadBuildings.started || !flatBuildings() || map.getZoom() < BLD.from - 1 || !map.getLayer(before)) return;
   maybeLoadBuildings.started = true;
   map.off('zoom', maybeLoadBuildings);
-  // Under every name, icon and point of the map, so those are never covered. (Lines are painted on the ground,
-  // so in 3D a building in front of a line hides that stretch of it, as a real one would; with 3D off nothing is hidden.)
-  const before = 'st-road-names';
   Promise.all([fetch(`${BLD.dir}index.json?v=${BLD.v}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('no buildings index')))), loadScript('https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js')])
     .then(([index]) => {
       // The country is cut into a few files, west to east; a tile's column number says which file holds it.
@@ -4305,65 +4289,16 @@ function maybeLoadBuildings() {
         const tile = part && (await part.file.getZxy(z, x, y, abort.signal));
         return { data: tile?.data ?? new Uint8Array() };
       });
-      // The close-up buildings (buildings3d.js) read the same tiles directly.
-      BLD.getTile = async (z, x, y) => { const part = parts.find((p) => x >= p.x0 && x <= p.x1), tile = part && (await part.file.getZxy(z, x, y)); return tile?.data ? new Uint8Array(tile.data) : null; };
       map.addSource('bld', { type: 'vector', tiles: ['hb://{z}/{x}/{y}'], minzoom: index.zoom, maxzoom: index.zoom, bounds: index.bounds, attribution: 'Buildings © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a>, Google, Microsoft' });
-      const onGround = ['!', ['has', 'x']];
-      // With 3D off, the street map shows the outlines flat.
-      map.addLayer({ id: 'bld-flat', type: 'fill', source: 'bld', 'source-layer': 'b', minzoom: BLD.from, filter: onGround, paint: { 'fill-color': '#dcd5c8', 'fill-outline-color': '#beb5a5', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], BLD.from, 0, BLD.from + 0.7, 1] } }, before);
-      // In 3D only the bigger buildings stand up (two storeys or more: schools, churches, markets, blocks).
-      // Small houses stay as the satellite photo shows them, so towns read calm instead of a jumble of boxes.
-      map.addLayer({ id: 'bld', type: 'fill-extrusion', source: 'bld', 'source-layer': 'b', minzoom: BLD.from, filter: ['all', onGround, ['>=', ['get', 'h'], 60]], paint: {
-        'fill-extrusion-color': ROOF, 'fill-extrusion-vertical-gradient': true,
-        'fill-extrusion-height': ['/', ['get', 'h'], 10], 'fill-extrusion-base': ['/', ['coalesce', ['get', 'm'], 0], 10],
-        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], BLD.from, 0, BLD.from + 0.7, 1],
-      } }, before);
-      syncBuildings();
-      map.on('zoom', maybeLoadReal); maybeLoadReal();
-    })
-    .catch((e) => {
-      // Without the files (or the reader), fall back to OpenStreetMap's own buildings, on the street map only.
-      console.warn('Nationwide buildings not loaded:', e);
-      map.addLayer({ id: 'osm-buildings', type: 'fill-extrusion', source: 'osm', 'source-layer': 'building', minzoom: 14.5, paint: {
-        'fill-extrusion-color': '#c9c5ba', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-      } }, before);
-      syncBuildings();
-    });
-}
-// Up close (zoom 16 and closer, 3D on) the plain blocks give way to buildings drawn properly: sloped roofs, windows,
-// real shadows, roofs painted from the satellite photo (buildings3d.js). The file and three.js are fetched only then.
-// If they do not load, the blocks simply stay.
-let realBld = null;
-function maybeLoadReal() {
-  if (maybeLoadReal.started || !state.terrain || !BLD.getTile || map.getZoom() < (PHONE.matches ? 16.2 : 16) - 0.4) return;
-  maybeLoadReal.started = true;
-  map.off('zoom', maybeLoadReal);
-  import('./buildings3d.js?v=20261222l')
-    .then((m) => {
-      realBld = m.addBuildings3D(map, { getTile: BLD.getTile, before: 'st-road-names', phone: PHONE.matches, roofPhoto: BLD.roofPhoto });
-      // The blocks stop where the drawn buildings take over. A clean switch, not a fade: half-transparent blocks
-      // are drawn through an off-screen picture, and that goes wrong in the frames this layer also draws in.
-      map.setLayerZoomRange('bld', BLD.from, realBld.from);
+      map.addLayer({ id: 'bld-flat', type: 'fill', source: 'bld', 'source-layer': 'b', minzoom: BLD.from, filter: ['!', ['has', 'x']], paint: { 'fill-color': '#dcd5c8', 'fill-outline-color': '#beb5a5', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], BLD.from, 0, BLD.from + 0.7, 1] } }, before);
       syncBuildings();
     })
-    .catch((e) => console.warn('Close-up buildings not loaded:', e));
+    .catch((e) => console.warn('Buildings not loaded:', e));
 }
-// The dot of the 'lines-over' layer: a round dot stored as a distance field, so the map can tint it any colour.
-function addLineDot() {
-  const S = 20, R = 5.2, data = new Uint8ClampedArray(S * S * 4);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) data[(y * S + x) * 4 + 3] = 191 - (Math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) - R) * 32;
-  map.addImage('line-dot', { width: S, height: S, data }, { sdf: true, pixelRatio: 2 });
-}
-// 3D on: blocks, on the photo and on the street map. 3D off: flat outlines on the street map, nothing on the photo.
+// Called when 3D or the base map changes.
 function syncBuildings() {
-  const show = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-  const streets = state.base !== 'satellite';
-  show('bld', state.terrain);
-  show('lines-over', state.terrain && !!map.getLayer('bld'));
-  show('bld-flat', !state.terrain && streets);
-  show('osm-buildings', state.terrain && streets);
-  realBld?.setMode({ on: state.terrain, photo: !streets });
-  if (state.terrain) maybeLoadReal();
+  if (map.getLayer('bld-flat')) map.setLayoutProperty('bld-flat', 'visibility', flatBuildings() ? 'visible' : 'none');
+  else maybeLoadBuildings();
 }
 
 // Real 3D models (models3d.js, ASSET_CREDITS.md): a few places in the plan shown with models made by 3D artists.
@@ -4455,7 +4390,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261222l')
+  import('./models3d.js?v=20261222m')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4485,7 +4420,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261222l')
+  cap3dPromise ??= import('./cap3d.js?v=20261222m')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,

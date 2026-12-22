@@ -738,7 +738,7 @@ async function buildShip({ dock, sea }, ctx) {
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
 export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222l').then((m) => m.BUILD[type](site, ctx, KIT));
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222m').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip, town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 
 // ---------------------------------------------------------------------------
