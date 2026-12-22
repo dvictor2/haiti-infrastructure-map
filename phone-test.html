@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>3D phone test</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+<style>
+*{box-sizing:border-box}body{margin:0;padding:8px;font:14px/1.3 system-ui,sans-serif;color:#14181d;background:#fff}
+h1{font-size:18px;margin:0 0 1px}#say{margin:0 0 6px;font-weight:600}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-width:760px}
+.v{border:3px solid #c3cad2;border-radius:8px;overflow:hidden;position:relative}
+.v canvas{display:block;width:100%;aspect-ratio:18/13;background:#e6eaee}
+.v b{position:absolute;left:0;top:0;background:#14181d;color:#fff;font-size:22px;line-height:1;padding:5px 10px;border-radius:0 0 8px 0}
+.v p{margin:0;padding:3px 6px;font-size:12.5px;line-height:1.2;min-height:36px}.v p span{font-weight:700;display:block}
+.v.ok{border-color:#1b7f4b}.v.bad{border-color:#c8102e}
+#info{margin:6px 0 0;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#stage{position:fixed;left:0;top:0;width:360px;height:260px;opacity:.01;pointer-events:none;z-index:-1}
+small{font-size:10px;color:#5b636e}
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }</script>
+</head>
+<body>
+<h1>3D phone test</h1><p id="say">Getting the models. This can take a minute…</p>
+<div id="grid"></div><div id="info"></div>
+<small>Heights: Mapzen, AWS. Photo: Sentinel-2 cloudless by EOX. Models: see the map's credits. A test, not a design.</small>
+<div id="stage"></div>
+<script>
+// Says so when a file the page needs does not arrive, instead of waiting for ever.
+addEventListener('error', (e) => { const u = e.target?.src || e.target?.href; if (u) document.getElementById('say').textContent = `A file did not load: ${u.split('/').pop()}. Please reload the page.`; }, true);
+</script>
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script type="module">
+// Why is the map's 3D black on an Android phone? The same hospital, trees, cars and train, drawn six ways, one after the
+// other, each in a new real MapLibre map (terrain, photo, shared graphics context). See docs/3d-handover.md.
+import * as THREE from 'three';
+import { BUILDERS, KIT, buildEnv, frame, mapLook } from './phone-test-models.js';
+const VERSIONS = [
+  ['As it is live now', { sky: 'live' }],
+  ['No sky picture', {}],
+  ['Sky picture, clean start', { sky: 'clean' }],
+  ['No sky picture, right camera', { camera: true }],
+  ['The new repair', { plain: true }],
+  ['Repair, no color curve', { plain: true, flat: true }],
+];
+const $ = (id) => document.getElementById(id), wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = [], notes = [];
+const note = (s) => { s = String(s).replace(/\s+/g, ' ').slice(0, 260); if (!log.includes(s) && log.length < 8) log.push(s); show(); };
+const show = () => ($('info').textContent = [...notes, log.length ? `Errors: ${log.join(' | ')}` : 'Errors: none'].join('\n'));
+addEventListener('error', (e) => note(e.message ?? e)); addEventListener('unhandledrejection', (e) => note(e.reason?.message ?? e.reason));
+const was = console.error; console.error = (...a) => { was(...a); note(a.map((x) => x?.message ?? x).join(' ')); };
+
+{ // what the phone is, before anything is drawn
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (gl) {
+    const d = gl.getExtension('WEBGL_debug_renderer_info'), has = (n) => (gl.getExtension(n) ? 'yes' : 'no');
+    notes.push(`Graphics: ${gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`, `${gl.getParameter(gl.VERSION)} · float ${has('EXT_color_buffer_float')} · half ${has('EXT_color_buffer_half_float')} · blend ${has('EXT_float_blend')}`);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  } else notes.push('Graphics: no WebGL 2');
+  notes.push(`Browser: ${navigator.userAgent.replace(/^Mozilla\/5.0 /, '')} · ${innerWidth}x${innerHeight} @${devicePixelRatio}`);
+}
+
+const cards = VERSIONS.map(([name], i) => {
+  const el = document.createElement('div'); el.className = 'v'; el.innerHTML = `<canvas width="540" height="390"></canvas><b>${i + 1}</b><p><span>…</span>${name}</p>`; $('grid').append(el);
+  return { el, pic: el.querySelector('canvas'), word: el.querySelector('span') };
+});
+
+const CENTER = [-71.84922, 19.08453], f = frame(CENTER);
+async function build() { // the scene with its shared, shiny materials, exactly as the live map gets it
+  await Promise.race([f.heights(220), wait(30000)]);
+  const base = f.height([0, 0]), map = { getSource: () => true, getLayer: () => null };
+  const ctx = { ...f, heights: (d) => (base === null ? null : Promise.race([f.heights(d), wait(20000)])), lat: CENTER[1], map, reducedMotion: true, inFrame: () => Promise.reject(), ground: (en) => (base === null ? 0 : (f.height(en) ?? base) - base), // no heights: flat ground
+    scale: () => 1 };
+  const s = await BUILDERS.clinic({ type: 'clinic', center: CENTER, brg: 100, ...f, ctx }, ctx);
+  s.update(0);
+  const [head, coach] = await Promise.all(['train-power-car', 'train-trailer-car'].map(KIT.loadModel)), lift = ctx.ground([45, -118]) + 1.5;
+  [head, coach, coach].forEach((m, i) => { const t = m.clone(); t.position.set(62 - i * 26, lift, 118); t.rotation.y = Math.PI / 2; s.scene.add(t); });
+  return s.scene;
+}
+const original = new Map();
+function dress(scene, plain) { // back to the shiny originals, then the repair if asked
+  if (!original.size) scene.traverse((o) => o.isMesh && original.set(o, o.material));
+  for (const [o, m] of original) o.material = m;
+  scene.children.filter((o) => o.userData.extra).forEach((o) => scene.remove(o));
+  scene.environment = null;
+  if (plain) { mapLook(scene); scene.children.at(-1).userData.extra = true; }
+}
+// The map gives one matrix with everything in it. This splits it into a true camera (place, direction) and the rest.
+function trueCamera(cam, full) {
+  const e = full.elements, row = (r) => new THREE.Vector3(e[r], e[r + 4], e[r + 8]), w = row(3), k = w.length(), z = w.clone().normalize().negate();
+  const x = row(0).addScaledVector(z, -row(0).dot(z)).normalize(), y = new THREE.Vector3().crossVectors(z, x);
+  const eye = new THREE.Vector3(-e[12], -e[13], -e[15]).applyMatrix3(new THREE.Matrix3().set(e[0], e[4], e[8], e[1], e[5], e[9], e[3], e[7], e[11]).invert());
+  cam.matrixWorld.makeBasis(x, y, z).setPosition(eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+  cam.projectionMatrix.multiplyMatrices(full, cam.matrixWorld).multiplyScalar(1 / k);
+  const p = cam.projectionMatrix.elements; p[3] = p[7] = p[15] = 0; p[11] = -1;
+}
+// Reads the sky picture back: any value that is not a number, or is endless, would poison every shiny surface.
+function readSky(gl, renderer, tex) {
+  const fb = gl.createFramebuffer(), w = tex.image.width, h = tex.image.height, px = new Float32Array(w * h * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, renderer.properties.get(tex).__webglTexture, 0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, px);
+  const err = gl.getError(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb);
+  let bad = 0, top = 0; for (const v of px) if (!Number.isFinite(v)) bad++; else top = Math.max(top, Math.abs(v));
+  return err ? `cannot be read (${err})` : `${bad} bad of ${px.length}, highest ${top.toFixed(1)}`;
+}
+let patience = 40000; // for photo and heights; shorter once they have proved slow
+async function draw(i, scene) { // → what came out, or why nothing did
+  const how = VERSIONS[i][1], card = cards[i], cam = new THREE.Camera(); cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false;
+  dress(scene, how.plain);
+  const map = new maplibregl.Map({
+    container: 'stage', center: CENTER, zoom: 16.35, bearing: -20, pitch: 58, interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: Math.min(devicePixelRatio, 2),
+    style: { version: 8, sources: {
+      photo: { type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 14 },
+      dem: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+    }, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#66705a' } }, { id: 'photo', type: 'raster', source: 'photo', paint: { 'raster-brightness-min': 0.25 } }], terrain: { source: 'dem', exaggeration: 1 } },
+  });
+  map.on('error', (e) => note(`map: ${e.error?.message ?? e}`));
+  let renderer, env = null, take = false, done, dark = null; const taken = new Promise((r) => (done = r));
+  const layer = {
+    id: 'models', type: 'custom', renderingMode: '3d',
+    onAdd(m, gl) {
+      renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
+      renderer.autoClear = false; renderer.toneMapping = how.flat ? THREE.NoToneMapping : THREE.NeutralToneMapping;
+      renderer.debug.onShaderError = (g, prog, vs, fs) => note(`${i + 1} shader: ${g.getProgramInfoLog(prog)} ${g.getShaderInfoLog(vs) ?? ''} ${g.getShaderInfoLog(fs) ?? ''}`);
+    },
+    prerender(gl) {
+      if (!how.sky || env) return;
+      const mixing = gl.isEnabled(gl.BLEND); if (how.sky === 'clean') renderer.resetState();
+      env = buildEnv(renderer); scene.environment = env; scene.environmentIntensity = 0.18;
+      notes.push(`Sky picture ${i + 1}: ${readSky(gl, renderer, env)}, mixing ${how.sky === 'clean' ? 'reset' : mixing ? 'left on' : 'off'}`); show(); renderer.resetState();
+    },
+    render(gl, args) {
+      const full = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel(CENTER, map.queryTerrainElevation(CENTER) ?? 0)));
+      if (how.camera) trueCamera(cam, full); else cam.projectionMatrix.copy(full);
+      renderer.resetState(); renderer.render(scene, cam);
+      const err = gl.getError(); if (err) note(`${i + 1}: WebGL ${err}`);
+      if (!take) return;
+      take = false;
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let n = 0; for (let k = 0; k < px.length; k += 4) if (px[k] + px[k + 1] + px[k + 2] < 9) n++;
+      dark = (100 * n) / (w * h);
+      card.pic.getContext('2d').drawImage(map.getCanvas(), 0, 0, card.pic.width, card.pic.height); done(true);
+    },
+  };
+  const within = (p, ms) => Promise.race([Promise.resolve(p).then(() => true), wait(ms).then(() => false)]), ready = map.once('style.load'), quiet = map.once('idle');
+  let why = '', slow = '';
+  if (!(await within(ready, 30000))) why = 'the map did not start in 30 s';
+  else {
+    map.addLayer(layer); // at once: photo and heights may come later, or never
+    if (!(await within(quiet, patience))) (slow = ', no map'), (patience = 8000);
+    await wait(300); take = true;
+    for (let k = 0; k < 20 && dark === null; k++) { map.triggerRepaint(); await within(taken, 1000); }
+    if (dark === null) why = !renderer ? 'the 3D layer was not started' : 'the 3D layer was not drawn in 20 s';
+  }
+  const gl = map.getCanvas().getContext('webgl2'); if (why && gl?.isContextLost()) why += ', the phone took the graphics memory back';
+  try { renderer?.dispose(); map.remove(); } catch (e) { note(`${i + 1} closing: ${e.message}`); } gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return { why, dark, slow };
+}
+async function version(i, scene) { // a second try if nothing was drawn
+  let r;
+  for (let k = 0; k < 2; k++) {
+    r = await draw(i, scene).catch((e) => ({ why: e.message ?? String(e) }));
+    if (!r.why) break;
+    note(`${i + 1} not drawn${k ? ' again' : ''}: ${r.why}`); await wait(1000);
+  }
+  const word = r.why ? 'NOT DRAWN' : r.dark > 3 ? 'BLACK' : 'IN COLOR';
+  cards[i].word.textContent = r.why ? word : `${word} (${r.dark.toFixed(1)}% black${r.slow})`; cards[i].el.classList.add(word === 'IN COLOR' ? 'ok' : 'bad');
+  return `${i + 1} ${word}`;
+}
+show();
+try {
+  const S = await build(), out = [];
+  for (let i = 0; i < VERSIONS.length; i++) { $('say').textContent = `Drawing ${i + 1} of ${VERSIONS.length}. Please wait…`; out.push(await version(i, S)); await wait(250); }
+  $('say').textContent = 'Finished. Please take a screenshot of this page.'; window.__result = out;
+} catch (e) { note(e.message); $('say').textContent = 'It stopped. Please take a screenshot of this page.'; window.__result = ['stopped']; }
+</script>
+</body>
+</html>
