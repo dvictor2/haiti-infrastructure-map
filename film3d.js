@@ -10,9 +10,9 @@
 // heights above the ground at that point; the lens is the upright angle in degrees at the shape the shot was made for
 // (REF). Other screen shapes crop it, exactly as `object-fit: cover` crops the still picture of the same shot.
 import * as THREE from 'three';
-import { BUILDERS, HOLD, SUN, buildEnv, frame } from './models3d.js?v=20261222k';
-import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261222k';
-import { GROW } from './places3d.js?v=20261222k';
+import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261222l';
+import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261222l';
+import { GROW } from './places3d.js?v=20261222l';
 
 export const REF = { tall: 0.64, wide: 1.6 }; // width / height of the pictures in assets/tour
 const FAR = 16000, DEG = Math.PI / 180;
@@ -45,7 +45,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), SM = phone ? 2048 : 4096;
-  const env = buildEnv(renderer), dome = skyDome(renderer), camera = new THREE.PerspectiveCamera(45, 1, 0.3, FAR), V = new THREE.Vector3();
+  const dome = skyDome(renderer), camera = new THREE.PerspectiveCamera(45, 1, 0.3, FAR), V = new THREE.Vector3();
   const small = new THREE.WebGLRenderTarget(32, 32), stages = new Map(), kept = new Set(); // kept: materials shared by several places
   let size = '', dead = false;
   const tex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
@@ -62,7 +62,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
     const scene = site.scene, S = site.place ?? (await plain(D, site, ground));
     const [u0, v0, u1, v1] = S.ground0.bounds, wild = S.wild ?? '#4d5733';
     S.visitor = [1e6, 1e6]; // nobody walks here: cars and people carry on
-    scene.environment = env; scene.environmentIntensity = 0.22;
+    scene.add(skyLight());
     const inPlace = ([e, n]) => [e * S.U[0] + n * S.U[1], e * S.V[0] + n * S.V[1]];
     let train = null;
     if (rail) {
@@ -212,7 +212,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
 
   // --- the bridge of route 41: cap3d.js draws it over the stage, as it does over the map ------------------------------
   async function bridgeStage(opts) {
-    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261222k'), fetch('data/bridge41.json').then((r) => r.json())]);
+    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261222l'), fetch('data/bridge41.json').then((r) => r.json())]);
     let layer = null, base = 0; const data = [], gl = renderer.getContext(), M = new THREE.Matrix4(), P = new THREE.Matrix4();
     const map = {
       terrain: { exaggeration: 1 }, getZoom: () => 17, getCenter: () => ({ lng: meta.origin[0], lat: meta.origin[1] }), getCanvas: () => canvas, triggerRepaint() {}, on() {}, off() {}, getSource() {}, getLayer() {}, getPaintProperty() {}, setPaintProperty() {},
@@ -223,7 +223,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
     await api.load(); if (api.state !== 'ready') throw new Error('bridge not loaded');
     await api.loadTrain(); if (!api.trainReady) throw new Error('train not loaded');
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); // as a new renderer expects to find them
-    layer.onAdd(map, gl); layer.prerender(); renderer.resetState();
+    layer.onAdd(map, gl); renderer.resetState();
     const st = await placeStage('bridge', { ...opts, place: { type: 'bridge', center: meta.origin }, bridge: {
       line: meta.line.filter((_, i) => i * meta.lineStep > meta.at.mouthA && i * meta.lineStep < meta.at.mouthB),
       draw(t, h0) { // its clock is ours: window.__m3dT is the one it already listens to
@@ -336,7 +336,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
   // --- the tunnel has a canvas of its own ---------------------------------------------------------------------------------
   async function tunnelStage() {
     const box = document.createElement('div'); box.className = 'film-tunnel'; host.append(box);
-    try { const m = await import('./tunnel3d.js?v=20261222k'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
+    try { const m = await import('./tunnel3d.js?v=20261222l'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
   }
 
   // --- building ahead, freeing behind ------------------------------------------------------------------------------------
@@ -413,7 +413,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
       for (const k of [...stages.keys()]) free(k);
       HOLD.on = false;
       for (const m of kept) { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) m[k]?.dispose(); m.dispose(); } // the map puts its own copies back by itself
-      dome.geometry.dispose(); dome.material.dispose(); dome.userData.rt.dispose(); env.dispose(); small.dispose(); renderer.dispose(); if (!renderer.getContext().isContextLost()) renderer.forceContextLoss(); canvas.remove();
+      dome.geometry.dispose(); dome.material.dispose(); dome.userData.rt.dispose(); small.dispose(); renderer.dispose(); if (!renderer.getContext().isContextLost()) renderer.forceContextLoss(); canvas.remove();
     },
   };
 }

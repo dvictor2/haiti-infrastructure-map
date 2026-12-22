@@ -54,31 +54,12 @@ export const SUN = new THREE.Vector3(0.5, 1, 0.35).normalize(); // high tropical
 const SUN_FLAT = Math.hypot(SUN.x, SUN.z);
 const SHADOW_DIR = [-SUN.x / SUN_FLAT, SUN.z / SUN_FLAT]; // east/north direction shadows fall in (west-north-west)
 const SHADOW_LEN = SUN_FLAT / SUN.y; // metres of shadow per metre of height (about 0.6)
-const SUN_LIGHT = 2.8, FILL_LIGHT = 1.35, SKY_LIGHT = 0.18; // the sky's light comes from FILL_LIGHT; the sky picture only adds shine
+const SUN_LIGHT = 2.8, FILL_LIGHT = 1.35, SKY_LIGHT = 0.18; // SKY_LIGHT: a little more soft light on the map (mapLook)
 
-// The sky the models reflect and are lit by: a blue dome, a pale horizon, warm ground and a sun disc, blurred
-// once into an environment map (no file to download). Only for shine: the models look right without it. For the walk and the tour, which have their own canvas.
-export function buildEnv(renderer) {
-  const sky = new THREE.Scene();
-  const geo = new THREE.SphereGeometry(40, 32, 16);
-  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
-  const zenith = [0.36, 0.5, 0.8], horizon = [0.92, 0.95, 1.0], ground = [0.36, 0.33, 0.27]; // linear colours
-  for (let i = 0; i < pos.count; i++) {
-    const h = pos.getY(i) / 40;
-    const to = h >= 0 ? zenith : ground, t = Math.pow(Math.abs(h), h >= 0 ? 0.45 : 0.35);
-    for (let k = 0; k < 3; k++) col[i * 3 + k] = horizon[k] + (to[k] - horizon[k]) * t;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  sky.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  const disc = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(40, 37, 32) }));
-  disc.position.copy(SUN).multiplyScalar(36);
-  sky.add(disc);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(sky, 0, 0.1, 100).texture;
-  pmrem.dispose();
-  geo.dispose();
-  return tex;
-}
+// The soft light of the sky, for the walk and the tour. It used to be a small picture of the sky that shiny surfaces
+// reflect, made on the phone itself (three.js PMREM). Some phones make that picture partly broken, and one broken value turns
+// every surface that uses it solid black: never make one again. See docs/3d-handover.md.
+export const skyLight = (k = 0.22) => new THREE.HemisphereLight(new THREE.Color(0.62, 0.72, 0.92), new THREE.Color(0.55, 0.53, 0.48), Math.PI * k);
 
 // On the map itself (not in the walk, the tour or the tunnel ride) the models carry plain matt light and no sky
 // picture. The map shares its graphics context with them, and on an Android phone everything there with
@@ -757,7 +738,7 @@ async function buildShip({ dock, sea }, ctx) {
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
 export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222k').then((m) => m.BUILD[type](site, ctx, KIT));
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222l').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip, town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 
 // ---------------------------------------------------------------------------

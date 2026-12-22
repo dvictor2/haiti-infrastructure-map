@@ -39,8 +39,8 @@ function tame(root) {
   });
   return root;
 }
-// On the map itself the train and buses carry plain matt light and no sky picture: in the map's shared graphics context
-// the shiny kind came out solid black on an Android phone (see plain() in models3d.js). The tour has its own canvas and keeps the shine.
+// The train and buses carry plain matt light and no sky picture: on an Android phone the shiny kind came out solid black, on
+// the map and in the tour (see skyLight() and plain() in models3d.js).
 function matt(root) {
   const made = new Map();
   root.traverse((o) => {
@@ -51,24 +51,6 @@ function matt(root) {
   });
   return root;
 }
-function buildEnv(renderer) {
-  const sky = new THREE.Scene();
-  const geo = new THREE.SphereGeometry(40, 24, 12);
-  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
-  const zenith = [0.34, 0.5, 0.82], horizon = [0.92, 0.95, 1], ground = [0.24, 0.26, 0.18];
-  for (let i = 0; i < pos.count; i++) {
-    const h = pos.getY(i) / 40, to = h >= 0 ? zenith : ground, t = Math.abs(h) ** 0.4;
-    for (let k = 0; k < 3; k++) col[i * 3 + k] = horizon[k] + (to[k] - horizon[k]) * t;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
-  sky.add(new THREE.Mesh(geo, mat));
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(sky, 0, 0.1, 100).texture;
-  pmrem.dispose(); geo.dispose(); mat.dispose();
-  return tex;
-}
-
 const asTexture = (canvas) => {
   const t = new THREE.CanvasTexture(canvas);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -185,9 +167,9 @@ function bridgeMesh(meta, buf, img) {
 // ---------------------------------------------------------------------------
 // Train and buses: each model is joined into one piece per material, then repeated
 // ---------------------------------------------------------------------------
-async function vehicle(name, count, scene, shine) {
+async function vehicle(name, count, scene) {
   const root = tame((await loader.loadAsync(`assets/models/${name}.glb`)).scene);
-  if (!shine) matt(root);
+  matt(root);
   root.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(root), mid = bb.getCenter(new THREE.Vector3());
   const toOrigin = new THREE.Matrix4().makeTranslation(-mid.x, -bb.min.y, -mid.z);
@@ -235,8 +217,7 @@ function softShadow(count, w, l) {
 // ---------------------------------------------------------------------------
 // sideShift(): how many pixels right of the screen's middle the free part of the map is centred (the panel covers the left).
 export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, reducedMotion = false, sideShift = () => 0 }) {
-  const shine = !map.style; // a real map has a style; the tour's stand-in, on its own canvas, has none
-  let state = 'idle', meta = null, design = null, scene = null, renderer = null, env = null;
+  let state = 'idle', meta = null, design = null, scene = null, renderer = null;
   let train = null, line = null, t0 = 0, rideClock = null;
   const camera = new THREE.Camera();
 
@@ -286,7 +267,7 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
       const sun = new THREE.DirectionalLight(0xfff4e0, 2.7);
       sun.position.copy(SUN);
       scene.add(sun, bridgeMesh(meta, buf, pic));
-      if (!shine) scene.add(new THREE.HemisphereLight(new THREE.Color(0.6, 0.7, 0.92), new THREE.Color(0.45, 0.47, 0.42), Math.PI * 0.2)); // the soft light the sky picture gives elsewhere
+      scene.add(new THREE.HemisphereLight(new THREE.Color(0.6, 0.7, 0.92), new THREE.Color(0.45, 0.47, 0.42), Math.PI * 0.2)); // the soft light of the sky
       for (const w of meta.wires) {
         const g = new THREE.BufferGeometry().setFromPoints(w.map(([e, n, h]) => new THREE.Vector3(e, h, -n)));
         scene.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x2b3036, transparent: true, opacity: 0.45 })));
@@ -307,7 +288,7 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
   function loadTrain() {
     trainLoading ??= (async () => {
       const cars = phone ? 4 : 6;
-      const [power, coach, bus] = await Promise.all([vehicle('train-power-car', 2, scene, shine), vehicle('train-trailer-car', cars, scene, shine), vehicle('city-bus', 4, scene, shine)]);
+      const [power, coach, bus] = await Promise.all([vehicle('train-power-car', 2, scene), vehicle('train-trailer-car', cars, scene), vehicle('city-bus', 4, scene)]);
       const shade = softShadow(cars + 2, 7, 27);
       scene.add(shade);
       train = { power, coach, bus, cars, shade, total: 2 * power.length + cars * coach.length + (cars + 1) * 0.5 };
@@ -495,17 +476,10 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
       renderer.autoClear = false;
       renderer.toneMapping = THREE.NeutralToneMapping;
     },
-    prerender() {
-      if (!shine || !renderer || env) return;
-      env = buildEnv(renderer);
-      renderer.resetState();
-    },
     render(gl, args) {
       if (!map.terrain || map.getZoom() < MIN_ZOOM || !near()) return; // no bridge on the flat map
       if (state === 'idle') load();
       if (state !== 'ready') return;
-      if (shine) scene.environment = env;
-      scene.environmentIntensity = 0.2; // shine only: nothing depends on the sky picture
       moveTraffic(window.__m3dT ?? (performance.now() - t0) / 1000);
       camera.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel(meta.origin, 0)));
       renderer.resetState();
@@ -521,7 +495,6 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
   // After the phone has taken the graphics memory back, the map starts again without this layer: put it back.
   map.on('style.load', () => {
     if (map.getLayer(layer.id)) return;
-    env = null;
     addLayer();
   });
 

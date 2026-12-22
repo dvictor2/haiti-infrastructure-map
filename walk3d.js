@@ -6,7 +6,7 @@
 // repeated: once for the whole place, and again, sharp, for the part around the visitor.
 // Frame: u, v, h in metres as in places3d.js. The land around comes from the same height tiles as the map's.
 import * as THREE from 'three';
-import { KIT, BUILDERS, HOLD, SUN, buildEnv, frame } from './models3d.js?v=20261222k';
+import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261222l';
 
 const EYE = 1.65, REACH = 45, FAR = 16000;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -57,9 +57,9 @@ export function skyDome(renderer) {
   renderer.setRenderTarget(rt); renderer.render(s, new THREE.Camera()); renderer.setRenderTarget(null);
   quad.geometry.dispose(); quad.material.dispose();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(FAR * 0.9, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2 + 0.06), new THREE.ShaderMaterial({
-    uniforms: { map: { value: rt.texture } }, side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { map: { value: rt.texture }, haze: { value: HAZE } }, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: 'varying vec3 d; uniform sampler2D map; void main(){ vec3 n = normalize(d); float a = atan(n.z, n.x) / 6.2831853; a = a < 0. ? a + 1. : a; gl_FragColor = vec4(textureLod(map, vec2(a, sqrt(clamp(asin(clamp(n.y, 0., 1.)) / 1.5707963, 0., 1.))), 0.).rgb, 1.);\n#include <colorspace_fragment>\n}',
+    fragmentShader: 'varying vec3 d; uniform sampler2D map; uniform vec3 haze; void main(){ vec3 n = normalize(d); float a = atan(n.z, n.x) / 6.2831853; a = a < 0. ? a + 1. : a; gl_FragColor = vec4(textureLod(map, vec2(a, sqrt(clamp(asin(clamp(n.y, 0., 1.)) / 1.5707963, 0., 1.))), 0.).rgb, 1.); if (!(gl_FragColor.r + gl_FragColor.g + gl_FragColor.b < 1000.)) gl_FragColor.rgb = haze; /* a value the phone got wrong */\n#include <colorspace_fragment>\n}',
   }));
   dome.renderOrder = -10; dome.frustumCulled = false; dome.userData.rt = rt;
   return dome;
@@ -107,7 +107,7 @@ export async function openWalk(host, { place, rail = null, start = null, phone =
   const stub = (F) => { const s = new Map(); return { terrain: { exaggeration: 1 }, getSource: (id) => s.get(id), addSource: (id, d) => { s.set(id, d); if (d.data) pads.push([F, d.data]); }, addLayer() {}, getLayer() {}, removeLayer() {}, removeSource() {}, triggerRepaint() {}, getZoom: () => 18 }; };
   const site = await BUILDERS[place.type](place, { ...f, lat: place.center[1], map: stub(f), walk: true, reducedMotion, ground, heights: f.heights, scale: () => 1 });
   const S = site.place, scene = site.scene, [u0, v0, u1, v1] = S.ground0.bounds;
-  scene.environment = buildEnv(renderer); scene.environmentIntensity = 0.22;
+  scene.add(skyLight());
   const inPlace = ([e, n]) => [e * S.U[0] + n * S.U[1], e * S.V[0] + n * S.V[1]];
   let train = null;
   if (rail) {
@@ -346,7 +346,7 @@ export async function openWalk(host, { place, rail = null, start = null, phone =
         o.geometry?.dispose(); o.userData.rt?.dispose(); o.shadow?.dispose?.();
         for (const m of [o.material].flat()) if (m && !seen.has(m)) { seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) m[k]?.dispose(); m.dispose(); }
       });
-      patchTex.dispose(); scene.environment?.dispose(); renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); W.width = PC.width = 1;
+      patchTex.dispose(); renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); W.width = PC.width = 1;
     },
   };
 }
