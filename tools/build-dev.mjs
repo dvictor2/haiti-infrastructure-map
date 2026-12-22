@@ -9,9 +9,11 @@
 //   node tools/build-dev.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createDem } from './dem.mjs';
+import { hasCoast, onLand } from './coast.mjs';
 import { haversine, kx, KY, pointInRing, r5 } from './geo.mjs';
 
 const RAW = new URL('./.cache/raw/', import.meta.url);
+if (!hasCoast) throw new Error('tools/.cache/raw/coast.json is missing: without the coastline, places could land in the sea. See tools/overpass-coast.txt.');
 const read = (u) => JSON.parse(readFileSync(u));
 const plan = read(new URL('../data/plan.geojson', import.meta.url));
 const depts = read(new URL('../data/departments.geojson', import.meta.url));
@@ -185,7 +187,8 @@ const cellIdx = new PointIndex(cells);
 const cellAt = new Map(cells.map((c) => [`${c.ix},${c.iy}`, c]));
 const popWithin = (p, km) => cellIdx.within(p, km).reduce((s, c) => s + c.pop, 0);
 const densAt = (p) => cellIdx.nearest(p, 1.5)?.it.dens ?? 0;
-const dry = (p) => E(p) >= 2 && !inLake(p);
+// The height map blurs the land out over shallow water, so the coastline has the last word (Dec 2026: 16 plants stood in water).
+const dry = (p) => E(p) >= 2 && !inLake(p) && onLand(p);
 
 // Clusters of grid cells (8-neighbour).
 function clusters(list) {
@@ -232,7 +235,11 @@ const deptOf = (p) => depts.features.find((f) => f.geometry.coordinates.some((po
 // ---------------------------------------------------------------------------
 const out = [];
 let nid = 0;
+// Spots chosen by eye keep their place (22 Dec 2026: these stood in the sea).
+const { spots } = read(new URL('../source/placed-spots.json', import.meta.url));
 const add = (props, geometry) => {
+  const s = geometry.type === 'Point' && spots[`${props.kind}|${props.place}`];
+  if (s) (props = { ...props, ...s.set }), (geometry = { type: 'Point', coordinates: s.at });
   const p = geometry.type === 'Point' ? geometry.coordinates : null;
   out.push({ type: 'Feature', properties: { id: `d${++nid}`, dept: p ? deptOf(p) : props.dept ?? null, ...props }, geometry: p ? { type: 'Point', coordinates: r5(p) } : geometry });
 };
@@ -339,7 +346,7 @@ const slopeAt = (q) => {
 };
 const nearSea = (q, km = 1.5) => [0, 60, 120, 180, 240, 300].some((a) => E(offset(q, Math.cos((a * Math.PI) / 180) * km, Math.sin((a * Math.PI) / 180) * km)) < -1);
 
-const waterSites = [];
+const waterSites = [], plantSites = read(new URL('../source/plant-sites.json', import.meta.url)).sites;
 for (const c of cityTargets) {
   // Drinking water: treatment + reservoir uphill of the city so water reaches homes by gravity.
   const w = polarSearch(c.p, 2, 10, (q, r) => {
@@ -360,7 +367,9 @@ for (const c of cityTargets) {
     if (w && haversine(q, w.q) < 3) return null;
     return (c.elev - e) * 0.4 - r * 4 - densAt(q) / 80 + (nearSea(q) ? 10 : 0);
   });
-  if (s) add({ theme: 'sanitation', kind: 'sewagePlant', status: 'proposed', place: c.name, serves: c.pop, drop: round(c.elev - E(s.q)), km: round(s.r, 1), coast: nearSea(s.q) }, { type: 'Point', coordinates: s.q });
+  const site = plantSites[c.name.replace(/\s*\(.*\)$/, '')]; // spots chosen by eye keep their place
+  if (site) add({ theme: 'sanitation', kind: 'sewagePlant', status: 'proposed', place: c.name, serves: c.pop, drop: site.drop, km: round(haversine(c.p, site.at), 1), coast: site.coast, ...(site.pump && { pump: true }), ...(site.dept && { dept: site.dept }) }, { type: 'Point', coordinates: site.at });
+  else if (s) add({ theme: 'sanitation', kind: 'sewagePlant', status: 'proposed', place: c.name, serves: c.pop, drop: round(c.elev - E(s.q)), km: round(s.r, 1), coast: nearSea(s.q) }, { type: 'Point', coordinates: s.q });
 }
 
 // Agriculture: flat, low, irrigable land with a rural population.

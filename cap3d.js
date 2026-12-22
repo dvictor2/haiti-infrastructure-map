@@ -30,6 +30,15 @@ async function get(url, kind) {
 // ---------------------------------------------------------------------------
 // Light and materials
 // ---------------------------------------------------------------------------
+// Metal shows only what it reflects and can draw black; keep each part's own colour, and the train's red band (as in models3d.js).
+function tame(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.material.metalness > 0.12) o.material.metalness = 0.12;
+    if (o.material.name === 'accent') o.material.color.setHex(0xc8102e);
+  });
+  return root;
+}
 function buildEnv(renderer) {
   const sky = new THREE.Scene();
   const geo = new THREE.SphereGeometry(40, 24, 12);
@@ -165,7 +174,7 @@ function bridgeMesh(meta, buf, img) {
 // Train and buses: each model is joined into one piece per material, then repeated
 // ---------------------------------------------------------------------------
 async function vehicle(name, count, scene) {
-  const root = (await loader.loadAsync(`assets/models/${name}.glb`)).scene;
+  const root = tame((await loader.loadAsync(`assets/models/${name}.glb`)).scene);
   root.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(root), mid = bb.getCenter(new THREE.Vector3());
   const toOrigin = new THREE.Matrix4().makeTranslation(-mid.x, -bb.min.y, -mid.z);
@@ -259,7 +268,7 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
       const [m, buf, d] = await Promise.all([get('data/bridge41.json', 'json'), get('assets/models/bridge41.bin', 'arrayBuffer'), get('data/route41-design.json', 'json'), pic.decode()]);
       [meta, design, line] = [m, d, m.line];
       scene = new THREE.Scene();
-      scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x5c6148, 0.35));
+      scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x7a7458, 1.3));
       const sun = new THREE.DirectionalLight(0xfff4e0, 2.7);
       sun.position.copy(SUN);
       scene.add(sun, bridgeMesh(meta, buf, pic));
@@ -462,7 +471,7 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
   // --- the map layer -------------------------------------------------------------------------------
   const ANCHOR = [-72.17522, 19.59168]; // only decides when to load; the exact origin comes with the bridge file
   const near = () => { const c = map.getCenter(); return Math.abs(c.lng - ANCHOR[0]) < NEAR_DEG && Math.abs(c.lat - ANCHOR[1]) < NEAR_DEG; };
-  map.addLayer({
+  const layer = {
     id: 'cap-corridor-3d',
     type: 'custom',
     renderingMode: '3d',
@@ -481,7 +490,7 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
       if (state === 'idle') load();
       if (state !== 'ready') return;
       scene.environment = env;
-      scene.environmentIntensity = 0.7;
+      scene.environmentIntensity = 0.2; // shine only: nothing depends on the sky picture
       moveTraffic(window.__m3dT ?? (performance.now() - t0) / 1000);
       camera.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(new THREE.Matrix4().fromArray(map.transform.getMatrixForModel(meta.origin, 0)));
       renderer.resetState();
@@ -491,7 +500,15 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
       renderer.render(scene, camera);
       if (!reducedMotion) map.triggerRepaint();
     },
-  }, map.getLayer('labels-lines-local') ? 'labels-lines-local' : undefined);
+  };
+  const addLayer = () => map.addLayer(layer, map.getLayer('labels-lines-local') ? 'labels-lines-local' : undefined);
+  addLayer();
+  // After the phone has taken the graphics memory back, the map starts again without this layer: put it back.
+  map.on('style.load', () => {
+    if (map.getLayer(layer.id)) return;
+    env = null;
+    addLayer();
+  });
 
   if (!map.getSource('cap-corridor-3d-credit')) {
     map.addSource('cap-corridor-3d-credit', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: '3D train: 3DAssets.dev & Poly Haven (CC0) · <a href="ASSET_CREDITS.md" target="_blank" rel="noopener">credits</a>' });

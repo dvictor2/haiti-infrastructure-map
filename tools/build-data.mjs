@@ -4,7 +4,9 @@
 //        source/departments.json      (Natural Earth admin-1 outlines for Haiti, public domain)
 // Writes data/plan.geojson and data/departments.geojson
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { numberPins } from './pin-ids.mjs';
+import { refreshStats } from './station-stats.mjs';
 import { HAITI_PROJECT_SPECS } from '../source/haitiProjectSpecs.js';
 
 const departments = JSON.parse(readFileSync(new URL('../source/departments.json', import.meta.url)));
@@ -190,6 +192,17 @@ try {
   /* none */
 }
 
+// Routes taken out of the plan after the route review: number → why. Their numbers are never used again, so the others keep theirs.
+let REMOVED = {};
+try {
+  REMOVED = JSON.parse(readFileSync(new URL('../source/removed-routes.json', import.meta.url)));
+} catch {
+  /* none */
+}
+
+// A route belongs to the department at the middle point of its drawing. These two were redrawn with more points; they stay where they were.
+const DEPT_KEEP = { 3: "Grand'Anse", 47: 'Centre' };
+
 const features = HAITI_PROJECT_SPECS.map((spec, i) => {
   const category = classify(spec);
   const { name, subtitle } = cleanName(spec.label);
@@ -212,7 +225,7 @@ const features = HAITI_PROJECT_SPECS.map((spec, i) => {
     geometry = { type: 'LineString', coordinates: spec.path.map(r5) };
     km = lengthKm(spec.path);
   }
-  const dept = category === 'border' ? null : deptFor(spec, geometry.coordinates);
+  const dept = category === 'border' ? null : DEPT_KEEP[i + 1] ?? deptFor(spec, geometry.coordinates);
   return {
     type: 'Feature',
     id: i + 1,
@@ -233,7 +246,7 @@ const features = HAITI_PROJECT_SPECS.map((spec, i) => {
     },
     geometry,
   };
-});
+}).filter((f) => !REMOVED[f.id]);
 
 // The Haiti–DR border was drawn as three pieces; join them into one continuous line (north to south).
 {
@@ -294,14 +307,12 @@ const compass = (c, p) => {
   const a = (Math.atan2(p[1] - c[1], (p[0] - c[0]) * Math.cos((c[1] * Math.PI) / 180)) * 180) / Math.PI;
   return ['Est', 'Nord-Est', 'Nord', 'Nord-Ouest', 'Ouest', 'Sud-Ouest', 'Sud', 'Sud-Est'][Math.round(((a + 360) % 360) / 45) % 8];
 };
-let nextId = HAITI_PROJECT_SPECS.length + 1;
 const derived = [];
 const pointFeature = (props, coords) => {
-  const id = nextId++;
   derived.push({
     type: 'Feature',
-    id,
-    properties: { id, tier: 'national', kind: 'pin', km: null, original: '', derived: true, sort: CATEGORY_ORDER.indexOf(props.category), dept: deptAt(coords), ...props },
+    id: 0,
+    properties: { id: 0, tier: 'national', kind: 'pin', km: null, original: '', derived: true, sort: CATEGORY_ORDER.indexOf(props.category), dept: deptAt(coords), ...props },
     geometry: { type: 'Point', coordinates: r5(coords) },
   });
 };
@@ -390,7 +401,7 @@ for (const rv of rivers) {
 // river is too coarse to touch the new line, so these are listed from the design, in the river's usual place.
 {
   const design = JSON.parse(readFileSync(new URL('../data/route41-design.json', import.meta.url)));
-  const r41 = features[40].properties.name;
+  const r41 = features.find((f) => f.id === 41).properties.name;
   const river = rivers.find((r) => /Grande Rivière du Nord/.test(r.properties.name));
   if (river && !crossings.some((k) => k.routes.has(r41))) {
     const mid = (s) => design.points[Math.round((((s.from + s.to) / 2) * 1000) / design.stepM)].slice(0, 2);
@@ -433,10 +444,13 @@ for (const t of trunks) {
 for (const x of tolls) {
   pointFeature({ category: 'toll', name: `Péage ${x.from} – ${x.to}`, subtitle: x.route, mode: 'Toll station', from: x.from, to: x.to, serves: x.route }, x.p);
 }
-features.push(...derived);
+features.push(...numberPins(derived, HAITI_PROJECT_SPECS.length + 1)); // permanent numbers, see pin-ids.mjs
 
-writeFileSync(new URL('../data/plan.geojson', import.meta.url), JSON.stringify({ type: 'FeatureCollection', features }));
+const PLAN = new URL('../data/plan.geojson', import.meta.url), before = existsSync(PLAN) ? JSON.parse(readFileSync(PLAN)).features : [];
+writeFileSync(PLAN, JSON.stringify({ type: 'FeatureCollection', features }));
 writeFileSync(new URL('../data/departments.geojson', import.meta.url), JSON.stringify(departments));
+
+refreshStats(features, before); // people near each city, town and station, by pin number
 
 const summary = {};
 for (const f of features) {

@@ -18,13 +18,27 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const MODELS = 'assets/models/';
 const MIN_ZOOM = 14;
+const PHONE = matchMedia('(max-width: 760px)');
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
 // Each file is fetched and parsed once; callers clone what they place.
-const loadModel = (n) => {
-  if (!cache.has(n)) cache.set(n, loader.loadAsync(`${MODELS}${n}.glb`).then((g) => g.scene));
+export const loadModel = (n) => {
+  if (!cache.has(n)) cache.set(n, loader.loadAsync(`${MODELS}${n}.glb`).then((g) => tame(g.scene)));
   return cache.get(n);
 };
+
+// Real metal shows only what it reflects, so where the sky picture below is missing (some phones and browsers) it
+// draws black. Every part keeps most of its own colour instead, and the trains carry the map's red.
+export const TRAIN_RED = 0xc8102e;
+export function tame(root) {
+  root.traverse((o) => {
+    for (const m of o.isMesh ? [o.material].flat() : []) {
+      if (m.metalness > 0.12) m.metalness = 0.12;
+      if (m.name === 'accent') m.color.setHex(TRAIN_RED);
+    }
+  });
+  return root;
+}
 
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 // Heading (radians, clockwise from north) of a direction given as east/north.
@@ -36,17 +50,16 @@ const smooth = (t) => t * t * (3 - 2 * t);
 // ---------------------------------------------------------------------------
 // Look: one sun, a small sky to reflect, soft painted shadows
 // ---------------------------------------------------------------------------
-const SUN = new THREE.Vector3(0.5, 1, 0.35).normalize(); // high tropical sun from the south-east (x east, y up, z south)
+export const SUN = new THREE.Vector3(0.5, 1, 0.35).normalize(); // high tropical sun from the south-east (x east, y up, z south)
 const SUN_FLAT = Math.hypot(SUN.x, SUN.z);
 const SHADOW_DIR = [-SUN.x / SUN_FLAT, SUN.z / SUN_FLAT]; // east/north direction shadows fall in (west-north-west)
 const SHADOW_LEN = SUN_FLAT / SUN.y; // metres of shadow per metre of height (about 0.6)
-const SUN_LIGHT = 3.0, FILL_LIGHT = 0.15, SKY_LIGHT = 0.6;
+const SUN_LIGHT = 2.8, FILL_LIGHT = 1.35, SKY_LIGHT = 0.18; // the sky's light comes from FILL_LIGHT; the sky picture only adds shine
 
 // The sky the models reflect and are lit by: a blue dome, a pale horizon, warm ground and a sun disc, blurred
-// once into an environment map (no file to download). Without it metal parts (steel, hulls, solar glass) have
-// nothing to reflect and draw black. Built in the layer's prerender, see addModels3D.
+// once into an environment map (no file to download). Only for shine: the models look right without it. Built in the layer's prerender, see addModels3D.
 let ENV = null;
-function buildEnv(renderer) {
+export function buildEnv(renderer) {
   const sky = new THREE.Scene();
   const geo = new THREE.SphereGeometry(40, 32, 16);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
@@ -148,16 +161,54 @@ function groundLayers(ctx, id, features) {
 const rect = (e0, n0, e1, n1) => [[e0, n0], [e1, n0], [e1, n1], [e0, n1]];
 
 // Local metres around an origin, via Web Mercator (exact at the scale of one place).
-function frame(origin) {
+export function frame(origin) {
   const o = maplibregl.MercatorCoordinate.fromLngLat(origin);
   const mPerUnit = 1 / o.meterInMercatorCoordinateUnits();
   return {
+    height: ([e, n]) => heightAt(o.x + e / mPerUnit, o.y - n / mPerUnit),
+    // Resolves when the heights within `d` metres are there (or cannot be had).
+    heights: (d) => Promise.all([[-d, -d], [d, -d], [d, d], [-d, d], [0, 0]].map(([e, n]) => heightTile(Math.floor((o.x + e / mPerUnit) * HN), Math.floor((o.y - n / mPerUnit) * HN)).done)),
     toLocal: ([lng, lat]) => {
       const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat]);
       return [(c.x - o.x) * mPerUnit, (o.y - c.y) * mPerUnit];
     },
     toLngLat: ([e, n]) => new maplibregl.MercatorCoordinate(o.x + e / mPerUnit, o.y - n / mPerUnit).toLngLat(),
   };
+}
+
+// Ground heights read straight from the height tiles (the same ones the map's terrain uses), decoded once and kept.
+// Asking the map instead searches its tiles on every call: with thousands of trees and walls that alone made
+// phones stutter. Heights are metres above the sea; null while a tile is still on its way.
+const HZ = 14, HN = 2 ** HZ, heightTiles = new Map();
+function heightTile(x, y) {
+  const k = `${x}/${y}`;
+  let t = heightTiles.get(k);
+  if (t) return t;
+  heightTiles.set(k, (t = { px: null }));
+  t.done = new Promise((ok) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 256;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, 256, 256).data, px = new Float32Array(65536);
+      for (let i = 0; i < 65536; i++) px[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+      t.px = px;
+      ok();
+    };
+    img.onerror = () => { heightTiles.delete(k); ok(); }; // tried again next time
+    img.src = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${HZ}/${x}/${y}.png`;
+  });
+  return t;
+}
+const heightPixel = (i, j) => heightTile(i >> 8, j >> 8).px?.[(j & 255) * 256 + (i & 255)];
+// Height at a Web Mercator point (0..1), smooth between the pixels like the map's own.
+function heightAt(mx, my) {
+  const x = mx * HN * 256, y = my * HN * 256, i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+  const a = heightPixel(i, j), b = heightPixel(i + 1, j), c = heightPixel(i, j + 1), d = heightPixel(i + 1, j + 1);
+  return a === undefined || b === undefined || c === undefined || d === undefined ? null : (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
 }
 
 // A polyline in local metres, with lookup by distance along it.
@@ -207,7 +258,7 @@ function placer(scene) {
 // Rail: station + train
 // ---------------------------------------------------------------------------
 const TRAIN = { cruise: 25, accel: 0.55, dwell: 25, approach: 2600, layover: 12 }; // m/s, m/s², s, m, s
-async function buildRail({ station, line }, ctx) {
+async function buildRail({ station, line, id = '' }, ctx) {
   const [power, trailer, platform, ramp, canopy, track, mast, shelter, board] = await Promise.all(
     ['train-power-car', 'train-trailer-car', 'platform-island', 'platform-ramp', 'platform-canopy', 'track-6m', 'catenary-mast', 'platform-shelter', 'departure-board'].map(loadModel),
   );
@@ -263,7 +314,7 @@ async function buildRail({ station, line }, ctx) {
   // Painted ground: the cleared strip the bank stands on, and the bank's shadow on its far side from the sun.
   const side = SHADOW_DIR[0] * right[0] + SHADOW_DIR[1] * right[1] < 0 ? -1 : 1; // which side the shadow falls
   const edge = side < 0 ? -13.5 : 9.5;
-  groundLayers(ctx, 'm3d-rail-ground', [
+  groundLayers(ctx, `m3d-rail-ground${id}`, [
     { k: 'pad', ring: [en(-328, -13.5), en(11, -13.5), en(11, 9.5), en(-328, 9.5)], c: '#8f8672', o: 0.8 },
     { k: 'shadow', line: [en(-322, edge), en(8, edge)], w: 6, o: 0.25 },
   ]);
@@ -611,7 +662,7 @@ function panelCard(renderer, model) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(corners.flatMap(() => up.toArray()), 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  return { geometry, material: new THREE.MeshStandardMaterial({ map: rt.texture, metalness: 0.8, roughness: 0.3, side: THREE.DoubleSide }) };
+  return { geometry, material: new THREE.MeshStandardMaterial({ map: rt.texture, metalness: 0.12, roughness: 0.3, side: THREE.DoubleSide }) };
 }
 const SOLAR_TURN = 0; // set from the test render if the model's front is not +Z
 
@@ -677,7 +728,12 @@ async function buildShip({ dock, sea }, ctx) {
   };
 }
 
-const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip };
+// The places drawn entirely in the browser live in their own file, fetched when the map is near one of them.
+// While a street walk covers the map (walk3d.js), the places under it are not drawn.
+export const HOLD = { on: false };
+export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222j').then((m) => m.BUILD[type](site, ctx, KIT));
+export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip, town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 
 // ---------------------------------------------------------------------------
 // The custom layer: renders each nearby place with its own origin.
@@ -711,10 +767,30 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
       inFrame,
       reducedMotion,
       // Ground height (m) at a local point, relative to this place's origin.
-      ground: (en) => (map.queryTerrainElevation(f.toLngLat(en)) ?? 0) - site.elev0,
+      ground: (en) => {
+        if (!map.terrain) return 0;
+        const h = f.height(en);
+        return (h === null ? map.queryTerrainElevation(f.toLngLat(en)) ?? 0 : h * map.terrain.exaggeration) - site.elev0;
+      },
+      scale: () => map.terrain?.exaggeration ?? 0,
     };
     return site;
   });
+  // Leaving a big place frees its memory; coming back builds it again.
+  const tidy = () => {
+    if (!map.style) return void setTimeout(tidy, 3000); // the phone has taken the graphics memory back: wait until the map is there again
+    const c = map.getCenter(), far = map.getZoom() < 12.5;
+    for (const s of sites) {
+      if (s.state !== 'ready' || !s.free) continue;
+      if (!far && isNear(s, c)) s.left = 0;
+      else if (!s.left) s.left = performance.now(), setTimeout(tidy, 9000);
+      else if (performance.now() - s.left > 8000) {
+        s.free();
+        Object.assign(s, { state: 'idle', scene: null, update: null, free: null, left: 0 });
+      }
+    }
+  };
+  map.on('moveend', tidy);
   const isNear = (s, c) => Math.abs(c.lng - s.center[0]) < s.radius && Math.abs(c.lat - s.center[1]) < s.radius;
   const layer = {
     id: 'models-3d',
@@ -734,7 +810,7 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
       renderer.resetState();
     },
     render(gl, args) {
-      if (map.getZoom() < MIN_ZOOM) return;
+      if (HOLD.on || map.getZoom() < MIN_ZOOM) return;
       const c = map.getCenter();
       let moving = false, settling = false;
       for (const s of sites) {
@@ -743,7 +819,7 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
           // First time near this place: load its models (the next frames draw it once they arrive).
           s.state = 'loading';
           BUILDERS[s.type](s, s.ctx)
-            .then((built) => Object.assign(s, built, { state: 'ready', readyAt: performance.now(), start: performance.now() - built.t0 * 1000 }))
+            .then((built) => (Object.assign(s, built, { state: 'ready', readyAt: performance.now(), start: performance.now() - built.t0 * 1000 }), tidy())) // tidy: perhaps you left while it was being built
             .catch((e) => ((s.state = 'failed'), console.warn(`3D models for ${s.type} not loaded:`, e)));
           continue;
         }
@@ -753,7 +829,8 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
           s.scene.environmentIntensity = SKY_LIGHT;
         }
         // Places on the water sit at sea level; the rest sit on the terrain under their origin.
-        s.elev0 = s.seaLevel ? 0 : map.queryTerrainElevation(s.center) ?? 0;
+        if (s.seaLevel) s.elev0 = 0;
+        else s.elev0 = 0, s.elev0 = s.ctx.ground([0, 0]);
         // window.__m3dT (seconds) is a test hook to freeze every animation at a given moment.
         s.update(window.__m3dT ?? (performance.now() - s.start) / 1000);
         const mm = map.transform.getMatrixForModel(s.center, s.elev0);
@@ -765,10 +842,19 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
         if (!s.still && !reducedMotion) moving = true;
         else if (performance.now() - s.readyAt < 60000) settling = true;
       }
-      if (moving) map.triggerRepaint();
+      // Moving parts redraw the whole map. On a phone 30 pictures a second look the same and save half the work.
+      if (moving && !PHONE.matches) map.triggerRepaint();
+      else if (moving) frameIn(30);
       else if (settling || sites.some((s) => s.state === 'loading')) frameIn(400);
     },
   };
+  // A phone that takes the graphics memory back (another app, a locked screen) makes the map start its drawing
+  // again without this layer: put it back, with a fresh sky.
+  map.on('style.load', () => {
+    if (map.getLayer(layer.id)) return;
+    ENV = null;
+    map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
+  });
   window.__m3dSites = sites; // for tests and debugging
   map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
   // Credit the model makers in the map's attribution line (CC BY asks for it), via an empty source + layer.

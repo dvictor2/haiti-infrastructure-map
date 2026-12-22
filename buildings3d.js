@@ -366,6 +366,12 @@ export function addBuildings3D(map, { getTile, before, phone = false, roofPhoto 
     },
   };
   map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
+  // After the phone has taken the graphics memory back, the map starts again without this layer: put it back.
+  map.on('style.load', () => {
+    if (map.getLayer(layer.id)) return;
+    sun.shadow.map = null; shadowDirty = true;
+    map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
+  });
   // The blocks' own layer (and with it the buildings' credit) is switched off up close, so the credit is carried
   // here too, via an empty source + layer (as models3d.js does for the model makers).
   map.addSource('buildings-3d-credit', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: map.getSource('bld')?.attribution ?? 'Buildings © OpenStreetMap, Overture Maps Foundation, Google, Microsoft' });

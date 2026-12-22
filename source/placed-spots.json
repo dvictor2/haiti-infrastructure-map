@@ -1,0 +1,16 @@
+{
+"note": "Other proposed places whose spot was chosen by eye (22 Dec 2026), because the automatic pick stood in the sea or a lake. Key: kind|place. set = the facts on the card that follow from the spot. Wastewater plants have their own file, plant-sites.json. Screening level, not a design.",
+"spots": {
+"solar|Léogâne": {"id": "d2453", "at": [-72.6605, 18.4615], "set": {"rail": 0.4, "load": 1377596}},
+"solar|Les Cayes": {"id": "d2457", "at": [-73.67722, 18.26157], "set": {"rail": 1.9, "load": 595785}},
+"solar|Jean-Rabel": {"id": "d2454", "at": [-73.0259, 19.89761], "set": {"rail": 1.2, "load": 576124}},
+"solar|Miragoâne": {"id": "d2455", "at": [-72.97, 18.4146], "set": {"rail": 0.7, "load": 718462}},
+"microgrid|Île-à-Vache": {"id": "d2476", "at": [-73.6534, 18.07498], "set": {"people": 13956}},
+"microgrid|Île de la Tortue": {"id": "d2478", "at": [-72.7575, 20.0177], "set": {"people": 96747}},
+"portHub|Gonaïves": {"id": "d2515", "at": [-72.69775, 19.45434], "set": {}},
+"ruralHub|Île-à-Vache": {"id": "d2535", "at": [-73.65454, 18.08149], "set": {"km": 15, "people": 11053}},
+"coastGuard|Gonaïves": {"id": "d2603", "at": [-72.70966, 19.4575], "set": {}},
+"coastGuard|Jérémie": {"id": "d2606", "at": [-74.10057, 18.62957], "set": {}},
+"seismicStation|Tiburon": {"id": "d2623", "at": [-74.39964, 18.33518], "set": {}}
+}
+}

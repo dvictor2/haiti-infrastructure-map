@@ -1,0 +1,21 @@
+{
+"note": "Wastewater plants whose spot was chosen by eye (22 Dec 2026), because the automatic pick stood in water. drop = metres below the town centre, on the finer height map. pump = sewage cannot simply run there downhill. Screening level, not a design.",
+"sites": {
+"Port-de-Paix": {"at": [-72.86564, 19.93218], "drop": 4, "coast": true},
+"Saint-Marc": {"at": [-72.75023, 19.08699], "drop": 7, "coast": true, "pump": true},
+"Arcahaie": {"at": [-72.54004, 18.77719], "drop": 1, "coast": true, "pump": true, "dept": "Ouest"},
+"Grand-Goâve": {"at": [-72.77672, 18.43147], "drop": 6, "coast": true},
+"Jean-Rabel": {"at": [-73.18842, 19.86616], "drop": 23, "coast": false},
+"Delmas": {"at": [-72.32965, 18.59127], "drop": 65, "coast": true},
+"Saint-Louis-du-Nord": {"at": [-72.70492, 19.91755], "drop": 10, "coast": true},
+"Petit-Goâve": {"at": [-72.89747, 18.42454], "drop": 9, "coast": true},
+"Cap-Haïtien": {"at": [-72.15044, 19.73494], "drop": 3, "coast": true},
+"Jacmel": {"at": [-72.54511, 18.23969], "drop": 19, "coast": true},
+"Gonaïves": {"at": [-72.706, 19.46052], "drop": 3, "coast": true},
+"Gressier": {"at": [-72.54515, 18.54376], "drop": 11, "coast": true},
+"Carrefour": {"at": [-72.33639, 18.5899], "drop": 65, "coast": true, "pump": true},
+"Cabaret": {"at": [-72.41275, 18.71821], "drop": 28, "coast": true},
+"Miragoâne": {"at": [-73.11053, 18.45195], "drop": 12, "coast": true, "pump": true},
+"Jérémie": {"at": [-74.11849, 18.62477], "drop": 49, "coast": false}
+}
+}

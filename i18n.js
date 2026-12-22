@@ -1,6 +1,6 @@
-import { DEV } from './i18n-dev.js?v=20261221h';
-import { UX } from './i18n-ux.js?v=20261221h';
-import { NET } from './i18n-net.js?v=20261221h';
+import { DEV } from './i18n-dev.js?v=20261222j';
+import { UX } from './i18n-ux.js?v=20261222j';
+import { NET } from './i18n-net.js?v=20261222j';
 
 // Interface translations. Place and route names from the plan are proper names and stay as written.
 // Languages: the five most spoken in the Americas, including Haitian Creole.
@@ -16,7 +16,7 @@ export const LANGS = [
 const S = {
   en: {
     'app.title': 'Haiti Connected',
-    'app.subtitle': 'Swiss Alpine rail + highway network for all 10 departments',
+    'app.subtitle': "Railways and highways for all of Haiti, and a lot more to discover",
     'app.short': 'Haiti Connected',
     'search.placeholder': 'Search routes, cities, sites…',
     'search.aria': 'Search the plan',
@@ -168,7 +168,7 @@ const S = {
 
   es: {
     'app.title': 'Haití Conectada',
-    'app.subtitle': 'Red de tren + autopista de modelo alpino suizo para los 10 departamentos',
+    'app.subtitle': "Trenes y autopistas para todo Haití, y mucho más por descubrir",
     'app.short': 'Haití Conectada',
     'search.placeholder': 'Buscar rutas, ciudades, sitios…',
     'search.aria': 'Buscar en el plan',
@@ -320,7 +320,7 @@ const S = {
 
   pt: {
     'app.title': 'Haiti Conectado',
-    'app.subtitle': 'Rede de trem + rodovia no modelo alpino suíço para os 10 departamentos',
+    'app.subtitle': "Trens e rodovias para todo o Haiti, e muito mais para descobrir",
     'app.short': 'Haiti Conectado',
     'search.placeholder': 'Buscar rotas, cidades, locais…',
     'search.aria': 'Buscar no plano',
@@ -472,7 +472,7 @@ const S = {
 
   fr: {
     'app.title': 'Haïti connectée',
-    'app.subtitle': 'Réseau rail + autoroute de modèle alpin suisse pour les 10 départements',
+    'app.subtitle': "Trains et autoroutes pour tout Haïti, et bien plus à découvrir",
     'app.short': 'Haïti connectée',
     'search.placeholder': 'Rechercher routes, villes, sites…',
     'search.aria': 'Rechercher dans le plan',
@@ -624,7 +624,7 @@ const S = {
 
   ht: {
     'app.title': 'Ayiti Konekte',
-    'app.subtitle': 'Rezo tren + otowout sou modèl alpin Swis pou tout 10 depatman yo',
+    'app.subtitle': "Tren ak otowout pou tout Ayiti, ak anpil lòt bagay pou dekouvri",
     'app.short': 'Ayiti Konekte',
     'search.placeholder': 'Chèche wout, vil, sit…',
     'search.aria': 'Chèche nan plan an',

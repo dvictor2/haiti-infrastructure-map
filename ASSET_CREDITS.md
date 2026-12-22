@@ -60,6 +60,12 @@ Source pack: [Modern Rail and Metro Network](https://3dassets.dev/packs/modern-r
 
 The rest of the map in that picture: OpenStreetMap contributors (ODbL), OpenFreeMap, Mapzen terrain (AWS Open Data). The credit is written on the picture itself.
 
+## Card pictures on the 3D experience page
+
+`assets/cards/*.jpg` are pictures of this map, taken with Esri's photo blocked. Ground: Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), darkened. Map data and houses: OpenStreetMap contributors (ODbL), Overture Maps Foundation, Google, Microsoft. Terrain: Mapzen. Models: the ones listed above. `tunnel.jpg` shows only the tunnel scene. The credit is also written on the page.
+
+`places3d.js` (new town, farm hub, dam, wastewater plant, hospital, drinking water plant, research and training campus) and the street walk (`walk3d.js`) are our own work: shapes and pictures are drawn in the browser by code. It reuses only the coconut palm and the city bus listed above, and the train and station parts for the town's stop.
+
 ## Adding a model
 
 1. Check the licence first (CC0 preferred; CC BY only with the attribution added here). No NC / no-redistribution assets (TurboSquid-style licences forbid downloadable web files).
@@ -73,4 +79,16 @@ The rest of the map in that picture: OpenStreetMap contributors (ODbL), OpenFree
 | `assets/models/bridge41.bin`, `data/bridge41.json` | Main bridge of route 41, its approaches and tunnel mouths | Built in Blender by `tools/bridge41/build.py` from the project's own line; no outside models inside |
 | Road, planted-ground and shadow surfaces | Drawn in the browser by `cap3d.js` | Own work |
 
+Used by the tunnel ride (`tunnel3d.js`; the tunnel itself is drawn in the browser, own work): `train-power-car`, `train-trailer-car`, `slab-track-6m` and `concrete-diff.jpg`.
+
 Used by the bridge view: `train-power-car`, `train-trailer-car`, `city-bus` and `concrete-diff.jpg` (greyed in the browser). The other models listed above belong to the earlier station and tunnel tests and are not loaded.
+
+## Pictures in the app
+
+`assets/pics/*.webp` and `assets/cards/*.jpg` are pictures of our own 3D scenes (docs/pictures.md). They show the models and textures credited above: the airport picture shows the plane by Dave Love (CC BY 4.0), the wind picture the turbine by DoobiDooba (CC BY 4.0), the solar picture the panel by Harri Snellman (CC BY 4.0). No satellite photo is in `assets/pics/`. Terrain: Mapzen, AWS Open Data.
+
+## The tour (`tour.js`, `film3d.js`)
+
+`assets/tour/*.webp` are pictures of our own 3D scenes, taken by `tools/look/3d/film.mjs` with Esri's photo blocked. They show the models and textures credited above: the train and bus (CC0), the wind turbine by DoobiDooba, the solar panel by Harri Snellman and the container ship by RM02 (all three CC BY 4.0; also named on the tour's last screen).
+
+`assets/tour/country-1440.webp`, `country-2560.webp` and `country-h.png` (the relief model of the country) are drawn by `tools/look/3d/country.mjs`: our own painting, from heights (Mapzen terrain, AWS Open Data), lakes and sea (OpenStreetMap contributors, ODbL, through OpenFreeMap) and the project's own `data/` for the border and rivers. No satellite photo is in them.
