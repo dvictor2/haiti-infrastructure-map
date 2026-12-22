@@ -53,6 +53,9 @@ for (const f of routes) {
 }
 await dem.preload([...samples.values()].flat().map((s) => s.p), 1);
 
+// Route 41's mountain stretch has a designed line (tools/apply-route41.mjs): use its exact bridges and tunnels there.
+const design = read('../data/route41-design.json');
+const DESIGNED = { bridge: 'viaduct', tunnel: 'tunnel', ground: 'surface' };
 const out = { routes: {}, cover: {} };
 for (const f of routes) {
   const p = f.properties;
@@ -74,12 +77,18 @@ for (const f of routes) {
   for (let i = 1; i < n; i++) F[i] = clamp(avg[i], F[i - 1] - g, F[i - 1] + g);
   for (let i = n - 2; i >= 0; i--) Bk[i] = clamp(avg[i], Bk[i + 1] - g, Bk[i + 1] + g);
   const parts = {};
+  const own = p.id === 41 ? [design.startKm, design.startKm + design.sections.at(-1).to] : null;
   for (let i = 0; i < n; i++) {
+    if (own && s[i].d >= own[0] && s[i].d <= own[1]) continue;
     const diff = sm[i] - (F[i] + Bk[i]) / 2;
     const type = s[i].e <= 0 || diff < -25 ? 'viaduct' : diff > 40 ? (e.tunnels ? 'tunnel' : 'mountain') : 'surface';
     parts[type] = (parts[type] ?? 0) + 1;
   }
-  for (const k of Object.keys(parts)) parts[k] = Math.round(((parts[k] / n) * (p.km ?? 0)) * 10) / 10;
+  if (own) {
+    for (const k of Object.keys(parts)) parts[k] *= (p.km ?? 0) / n;
+    for (const q of design.sections) parts[DESIGNED[q.type]] = (parts[DESIGNED[q.type]] ?? 0) + q.to - q.from;
+    for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k] * 10) / 10;
+  } else for (const k of Object.keys(parts)) parts[k] = Math.round(((parts[k] / n) * (p.km ?? 0)) * 10) / 10;
   out.routes[p.id] = parts;
 }
 

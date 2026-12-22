@@ -1,5 +1,6 @@
-import { DEV } from './i18n-dev.js?v=20261117l';
-import { UX } from './i18n-ux.js?v=20261117l';
+import { DEV } from './i18n-dev.js?v=20261221g';
+import { UX } from './i18n-ux.js?v=20261221g';
+import { NET } from './i18n-net.js?v=20261221g';
 
 // Interface translations. Place and route names from the plan are proper names and stay as written.
 // Languages: the five most spoken in the Americas, including Haitian Creole.
@@ -14,9 +15,9 @@ export const LANGS = [
 
 const S = {
   en: {
-    'app.title': 'Haiti Infrastructure Plan',
+    'app.title': 'Haiti Connected',
     'app.subtitle': 'Swiss Alpine rail + highway network for all 10 departments',
-    'app.short': 'Haiti Plan',
+    'app.short': 'Haiti Connected',
     'search.placeholder': 'Search routes, cities, sites…',
     'search.aria': 'Search the plan',
     'panel.hide': 'Hide panel',
@@ -62,9 +63,21 @@ const S = {
     'h.showAll': 'Show all',
     'local.always': 'Local detail always',
     'local.title': 'Show local roads and towns even when zoomed out',
-    credits: "Plan data: the project's Google Earth file, expanded to 305 features. Ring stations, ferry terminals and river bridges are placed automatically from the plan's geometry. Department outlines: Natural Earth. Imagery: Esri, Maxar. Terrain: Mapzen / AWS Open Data. Labels: © OpenStreetMap via OpenFreeMap. Street map: CARTO. Lengths are measured along the drawn lines and are approximate.",
+    credits: "Plan data: the project's Google Earth file, expanded to 305 features. Ring stations, ferry terminals and river bridges are placed automatically from the plan's geometry. Department outlines: Natural Earth. Imagery: Esri, Vantor. Terrain: Mapzen / AWS Open Data. Labels: © OpenStreetMap via OpenFreeMap. Street map: CARTO. Lengths are measured along the drawn lines and are approximate.",
     'fly.label': 'Flying along {name}',
     'fly.stop': 'Stop',
+    'cap3d.title': '3D corridor preview',
+    'cap3d.bridge': 'Bridge',
+    'cap3d.along': 'Along the deck',
+    'cap3d.above': 'From above',
+    'cap3d.loading': 'Loading the bridge…',
+    'cap3d.failed': 'The 3D bridge didn’t load. Check your connection and try again.',
+    'cap3d.ride': 'Ride the train',
+    'cap3d.stop': 'Stop ride',
+    'cap3d.close': 'Close 3D controls',
+    'cap3d.tel.tunnel': 'Base tunnel · {m} m underground · {slope}% slope',
+    'cap3d.tel.viaduct': 'Viaduct · {m} m high ({deck} / {ground} m) · {slope}% slope',
+    'cap3d.tel.surface': 'Surface corridor · {m} m · {slope}% slope',
     'ctl.terrain': '3D terrain',
     'ctl.toStreets': 'Switch to street map',
     'ctl.toSat': 'Switch to satellite',
@@ -154,9 +167,9 @@ const S = {
   },
 
   es: {
-    'app.title': 'Plan de Infraestructura de Haití',
+    'app.title': 'Haití Conectada',
     'app.subtitle': 'Red de tren + autopista de modelo alpino suizo para los 10 departamentos',
-    'app.short': 'Plan Haití',
+    'app.short': 'Haití Conectada',
     'search.placeholder': 'Buscar rutas, ciudades, sitios…',
     'search.aria': 'Buscar en el plan',
     'panel.hide': 'Ocultar panel',
@@ -202,9 +215,21 @@ const S = {
     'h.showAll': 'Ver todo',
     'local.always': 'Detalle local siempre',
     'local.title': 'Mostrar vías y pueblos locales incluso con el mapa alejado',
-    credits: 'Datos del plan: el archivo de Google Earth del proyecto, ampliado a 305 elementos. Las estaciones de anillo, terminales de ferry y puentes fluviales se ubican automáticamente a partir de la geometría del plan. Límites departamentales: Natural Earth. Imágenes: Esri, Maxar. Relieve: Mapzen / AWS Open Data. Etiquetas: © OpenStreetMap vía OpenFreeMap. Mapa de calles: CARTO. Las longitudes se miden sobre las líneas dibujadas y son aproximadas.',
+    credits: 'Datos del plan: el archivo de Google Earth del proyecto, ampliado a 305 elementos. Las estaciones de anillo, terminales de ferry y puentes fluviales se ubican automáticamente a partir de la geometría del plan. Límites departamentales: Natural Earth. Imágenes: Esri, Vantor. Relieve: Mapzen / AWS Open Data. Etiquetas: © OpenStreetMap vía OpenFreeMap. Mapa de calles: CARTO. Las longitudes se miden sobre las líneas dibujadas y son aproximadas.',
     'fly.label': 'Volando sobre {name}',
     'fly.stop': 'Detener',
+    'cap3d.title': 'Vista 3D del corredor',
+    'cap3d.bridge': 'Puente',
+    'cap3d.along': 'A lo largo del puente',
+    'cap3d.above': 'Desde arriba',
+    'cap3d.loading': 'Cargando el puente…',
+    'cap3d.failed': 'El puente 3D no se cargó. Revisa tu conexión e inténtalo de nuevo.',
+    'cap3d.ride': 'Viajar en tren',
+    'cap3d.stop': 'Detener viaje',
+    'cap3d.close': 'Cerrar controles 3D',
+    'cap3d.tel.tunnel': 'Túnel de base · {m} m bajo tierra · {slope}% pendiente',
+    'cap3d.tel.viaduct': 'Viaducto · {m} m de altura ({deck} / {ground} m) · {slope}% pendiente',
+    'cap3d.tel.surface': 'Corredor en superficie · {m} m · {slope}% pendiente',
     'ctl.terrain': 'Relieve 3D',
     'ctl.toStreets': 'Cambiar a mapa de calles',
     'ctl.toSat': 'Cambiar a satélite',
@@ -294,9 +319,9 @@ const S = {
   },
 
   pt: {
-    'app.title': 'Plano de Infraestrutura do Haiti',
+    'app.title': 'Haiti Conectado',
     'app.subtitle': 'Rede de trem + rodovia no modelo alpino suíço para os 10 departamentos',
-    'app.short': 'Plano Haiti',
+    'app.short': 'Haiti Conectado',
     'search.placeholder': 'Buscar rotas, cidades, locais…',
     'search.aria': 'Buscar no plano',
     'panel.hide': 'Ocultar painel',
@@ -342,9 +367,21 @@ const S = {
     'h.showAll': 'Ver tudo',
     'local.always': 'Detalhe local sempre',
     'local.title': 'Mostrar estradas e cidades locais mesmo com o mapa afastado',
-    credits: 'Dados do plano: o arquivo do Google Earth do projeto, ampliado para 305 elementos. Estações do anel, terminais de balsa e pontes fluviais são posicionados automaticamente a partir da geometria do plano. Limites departamentais: Natural Earth. Imagens: Esri, Maxar. Relevo: Mapzen / AWS Open Data. Rótulos: © OpenStreetMap via OpenFreeMap. Mapa de ruas: CARTO. As extensões são medidas ao longo das linhas desenhadas e são aproximadas.',
+    credits: 'Dados do plano: o arquivo do Google Earth do projeto, ampliado para 305 elementos. Estações do anel, terminais de balsa e pontes fluviais são posicionados automaticamente a partir da geometria do plano. Limites departamentais: Natural Earth. Imagens: Esri, Vantor. Relevo: Mapzen / AWS Open Data. Rótulos: © OpenStreetMap via OpenFreeMap. Mapa de ruas: CARTO. As extensões são medidas ao longo das linhas desenhadas e são aproximadas.',
     'fly.label': 'Sobrevoando {name}',
     'fly.stop': 'Parar',
+    'cap3d.title': 'Prévia 3D do corredor',
+    'cap3d.bridge': 'Ponte',
+    'cap3d.along': 'Ao longo da ponte',
+    'cap3d.above': 'Vista de cima',
+    'cap3d.loading': 'Carregando a ponte…',
+    'cap3d.failed': 'A ponte 3D não carregou. Verifique sua conexão e tente de novo.',
+    'cap3d.ride': 'Viajar de trem',
+    'cap3d.stop': 'Parar viagem',
+    'cap3d.close': 'Fechar controles 3D',
+    'cap3d.tel.tunnel': 'Túnel de base · {m} m abaixo do solo · {slope}% rampa',
+    'cap3d.tel.viaduct': 'Viaduto · {m} m de altura ({deck} / {ground} m) · {slope}% rampa',
+    'cap3d.tel.surface': 'Corredor em superfície · {m} m · {slope}% rampa',
     'ctl.terrain': 'Relevo 3D',
     'ctl.toStreets': 'Mudar para mapa de ruas',
     'ctl.toSat': 'Mudar para satélite',
@@ -434,9 +471,9 @@ const S = {
   },
 
   fr: {
-    'app.title': "Plan d'infrastructures d'Haïti",
+    'app.title': 'Haïti connectée',
     'app.subtitle': 'Réseau rail + autoroute de modèle alpin suisse pour les 10 départements',
-    'app.short': 'Plan Haïti',
+    'app.short': 'Haïti connectée',
     'search.placeholder': 'Rechercher routes, villes, sites…',
     'search.aria': 'Rechercher dans le plan',
     'panel.hide': 'Masquer le panneau',
@@ -482,9 +519,21 @@ const S = {
     'h.showAll': 'Tout afficher',
     'local.always': 'Détails locaux toujours',
     'local.title': 'Afficher les routes et localités locales même en vue éloignée',
-    credits: "Données du plan : le fichier Google Earth du projet, étendu à 305 éléments. Les gares de ceinture, terminaux de ferry et ponts fluviaux sont placés automatiquement à partir de la géométrie du plan. Limites départementales : Natural Earth. Imagerie : Esri, Maxar. Relief : Mapzen / AWS Open Data. Libellés : © OpenStreetMap via OpenFreeMap. Plan des rues : CARTO. Les longueurs sont mesurées le long des tracés et sont approximatives.",
+    credits: "Données du plan : le fichier Google Earth du projet, étendu à 305 éléments. Les gares de ceinture, terminaux de ferry et ponts fluviaux sont placés automatiquement à partir de la géométrie du plan. Limites départementales : Natural Earth. Imagerie : Esri, Vantor. Relief : Mapzen / AWS Open Data. Libellés : © OpenStreetMap via OpenFreeMap. Plan des rues : CARTO. Les longueurs sont mesurées le long des tracés et sont approximatives.",
     'fly.label': 'Survol de {name}',
     'fly.stop': 'Arrêter',
+    'cap3d.title': 'Aperçu 3D du corridor',
+    'cap3d.bridge': 'Viaduc',
+    'cap3d.along': 'Le long du pont',
+    'cap3d.above': 'Vue d’en haut',
+    'cap3d.loading': 'Chargement du pont…',
+    'cap3d.failed': 'Le pont 3D ne s’est pas chargé. Vérifiez votre connexion et réessayez.',
+    'cap3d.ride': 'Voyager en train',
+    'cap3d.stop': 'Arrêter le trajet',
+    'cap3d.close': 'Fermer les contrôles 3D',
+    'cap3d.tel.tunnel': 'Tunnel de base · {m} m sous terre · pente {slope} %',
+    'cap3d.tel.viaduct': 'Viaduc · {m} m de haut ({deck} / {ground} m) · pente {slope} %',
+    'cap3d.tel.surface': 'Tracé en surface · {m} m · pente {slope} %',
     'ctl.terrain': 'Relief 3D',
     'ctl.toStreets': 'Passer au plan des rues',
     'ctl.toSat': 'Passer au satellite',
@@ -574,9 +623,9 @@ const S = {
   },
 
   ht: {
-    'app.title': 'Plan Enfrastrikti Ayiti',
+    'app.title': 'Ayiti Konekte',
     'app.subtitle': 'Rezo tren + otowout sou modèl alpin Swis pou tout 10 depatman yo',
-    'app.short': 'Plan Ayiti',
+    'app.short': 'Ayiti Konekte',
     'search.placeholder': 'Chèche wout, vil, sit…',
     'search.aria': 'Chèche nan plan an',
     'panel.hide': 'Kache panèl la',
@@ -622,9 +671,21 @@ const S = {
     'h.showAll': 'Montre tout',
     'local.always': 'Detay lokal toutan',
     'local.title': 'Montre wout ak bouk lokal yo menm lè kat la lwen',
-    credits: 'Done plan an: fichye Google Earth pwojè a, ki gen 305 eleman kounye a. Estasyon wonn yo, tèminal fery yo ak pon sou rivyè yo plase otomatikman dapre jewometri plan an. Limit depatman yo: Natural Earth. Imaj: Esri, Maxar. Relyèf: Mapzen / AWS Open Data. Non sou kat la: © OpenStreetMap atravè OpenFreeMap. Kat lari: CARTO. Longè yo mezire sou liy ki trase yo, se apeprè.',
+    credits: 'Done plan an: fichye Google Earth pwojè a, ki gen 305 eleman kounye a. Estasyon wonn yo, tèminal fery yo ak pon sou rivyè yo plase otomatikman dapre jewometri plan an. Limit depatman yo: Natural Earth. Imaj: Esri, Vantor. Relyèf: Mapzen / AWS Open Data. Non sou kat la: © OpenStreetMap atravè OpenFreeMap. Kat lari: CARTO. Longè yo mezire sou liy ki trase yo, se apeprè.',
     'fly.label': 'N ap vole sou {name}',
     'fly.stop': 'Kanpe',
+    'cap3d.title': 'Apèsi 3D koridò a',
+    'cap3d.bridge': 'Pon',
+    'cap3d.along': 'Sou long pon an',
+    'cap3d.above': 'Gade anwo',
+    'cap3d.loading': 'Pon an ap chaje…',
+    'cap3d.failed': 'Pon 3D a pa chaje. Tcheke koneksyon ou epi eseye ankò.',
+    'cap3d.ride': 'Monte tren an',
+    'cap3d.stop': 'Kanpe vwayaj la',
+    'cap3d.close': 'Fèmen kontwòl 3D yo',
+    'cap3d.tel.tunnel': 'Tinèl baz · {m} m anba tè · pant {slope}%',
+    'cap3d.tel.viaduct': 'Vyadik · {m} m wotè ({deck} / {ground} m) · pant {slope}%',
+    'cap3d.tel.surface': 'Koridò sou sifas · {m} m · pant {slope}%',
     'ctl.terrain': 'Relyèf 3D',
     'ctl.toStreets': 'Pase sou kat lari',
     'ctl.toSat': 'Pase sou satelit',
@@ -716,6 +777,7 @@ const S = {
 
 for (const code of Object.keys(DEV)) Object.assign(S[code], DEV[code]);
 for (const code of Object.keys(UX)) Object.assign(S[code], UX[code]);
+for (const code of Object.keys(NET)) Object.assign(S[code], NET[code]);
 
 let current = 'en';
 

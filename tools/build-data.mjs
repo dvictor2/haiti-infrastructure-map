@@ -386,6 +386,19 @@ for (const rv of rivers) {
     }
   }
 }
+// Route 41's designed bridges over the Grande Rivière du Nord (data/route41-design.json). The plan's hand-drawn
+// river is too coarse to touch the new line, so these are listed from the design, in the river's usual place.
+{
+  const design = JSON.parse(readFileSync(new URL('../data/route41-design.json', import.meta.url)));
+  const r41 = features[40].properties.name;
+  const river = rivers.find((r) => /Grande Rivière du Nord/.test(r.properties.name));
+  if (river && !crossings.some((k) => k.routes.has(r41))) {
+    const mid = (s) => design.points[Math.round((((s.from + s.to) / 2) * 1000) / design.stepM)].slice(0, 2);
+    const own = design.sections.filter((s) => s.type === 'bridge' && s.river).map((s) => ({ p: mid(s), river: river.properties.name, routes: new Set([r41]) }));
+    const at = crossings.findIndex((k) => rivers.findIndex((r) => r.properties.name === k.river) > rivers.indexOf(river));
+    crossings.splice(at < 0 ? crossings.length : at, 0, ...own);
+  }
+}
 for (const k of crossings) {
   const routes = [...k.routes];
   pointFeature({

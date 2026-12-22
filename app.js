@@ -1,31 +1,36 @@
-/* Haiti Infrastructure Plan — interactive map
+/* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261117l';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261221g';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261221g';
 
 const maplibregl = window.maplibregl;
+const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
 setLang(pickInitialLang());
 
 // ---------------------------------------------------------------------------
 // Categories (order = drawing / list order)
 // ---------------------------------------------------------------------------
+// `color` is used on the light map and in the pages, `sat` on the satellite photo. The railway is the one red thing.
+const RED = '#D6001C';
 const CATS = {
-  corridor: { color: '#34D399', swatch: 'rail', road: true },
-  trunk: { color: '#F5A524', swatch: 'rail', road: true },
-  bridge: { color: '#7DD3FC', swatch: 'line', road: true },
-  ferry: { color: '#7DD3FC', swatch: 'dash', road: true },
-  ring: { color: '#B794F6', swatch: 'ring', road: true },
-  urban: { color: '#F9A8D4', swatch: 'thin', road: true },
-  feeder: { color: '#FDE68A', swatch: 'thin', road: true },
-  station: { color: '#E9D5FF', swatch: 'square' },
-  terminal: { color: '#7DD3FC', swatch: 'square' },
-  rivercross: { color: '#67E8F9', swatch: 'square' },
-  toll: { color: '#FDE047', swatch: 'square' },
-  water: { color: '#22D3EE', swatch: 'line' },
-  border: { color: '#F43F5E', swatch: 'dash' },
-  city: { color: '#FFFFFF', swatch: 'dot' },
-  town: { color: '#CBD5E1', swatch: 'dot' },
-  site: { color: '#FB923C', swatch: 'dot' },
+  // The 31 numbered routes are coloured one by one (GROUPS in lines.js); these two greys stand for them as a kind.
+  corridor: { color: '#3C434D', sat: '#E5E9EE', swatch: 'rail', road: true },
+  trunk: { color: '#6B7683', sat: '#E5E9EE', swatch: 'rail', road: true },
+  bridge: { color: '#0B62A8', sat: '#7DD3FC', swatch: 'line', road: true },
+  ferry: { color: '#0B62A8', sat: '#7DD3FC', swatch: 'dash', road: true },
+  ring: { color: '#4B3F9E', sat: '#C4B5FD', swatch: 'ring', road: true },
+  urban: { color: '#8B7BA8', sat: '#E6DDF0', swatch: 'thin', road: true },
+  feeder: { color: '#938C7E', sat: '#FDE68A', swatch: 'thin', road: true },
+  station: { color: '#14171C', sat: '#FFFFFF', swatch: 'square' },
+  terminal: { color: '#0B62A8', sat: '#7DD3FC', swatch: 'square' },
+  rivercross: { color: '#2A7793', sat: '#67E8F9', swatch: 'square' },
+  toll: { color: '#8A6A00', sat: '#FDE047', swatch: 'square' },
+  water: { color: '#3E8FB0', sat: '#22D3EE', swatch: 'line' },
+  border: { color: '#77688A', sat: '#F0ABFC', swatch: 'dash' },
+  city: { color: '#14171C', sat: '#FFFFFF', swatch: 'dot' },
+  town: { color: '#5B636E', sat: '#CBD5E1', swatch: 'dot' },
+  site: { color: '#B45309', sat: '#FB923C', swatch: 'dot' },
 };
 // Category names in the current language: [plural, singular, hint].
 const catLabel = (k) => t(`cat.${k}`)[0];
@@ -56,24 +61,17 @@ function displaySub(p) {
 const INFRA = ['station', 'toll', 'terminal', 'rivercross'];
 const ESSENTIAL = ['city', 'border']; // these stay on with All off
 const RAIL_MODE = 'Rail + highway';
+// The colour of anything in the plan: its route's colour, or that of its kind.
+const colorOf = (p) => (p.mode === RAIL_MODE ? routeColor(p.id) : CATS[p.category]?.color);
 const CAT_KEYS = Object.keys(CATS);
 const TOP_LAYERS = ['corridor', 'trunk', 'ring']; // shown before "See all"
 const ROAD_CATS = CAT_KEYS.filter((k) => CATS[k].road);
 const LOCAL_MINZOOM = 8.6;
 const HAITI_BOUNDS = [[-74.55, 17.95], [-71.6, 20.12]];
 const PHONE = window.matchMedia('(max-width: 760px)');
-// Phones: the title and language row scroll away with the list, while the tabs and search stay pinned on top.
-// (On a computer the header stays fixed above the list, as before.)
-function placeHead() {
-  const head = document.querySelector('.panel-head');
-  const body = document.getElementById('panelBody');
-  if (!head || !body) return;
-  if (PHONE.matches && head.parentElement !== body) body.prepend(head);
-  if (!PHONE.matches && head.parentElement === body) body.before(head);
-}
-PHONE.addEventListener?.('change', placeHead);
-document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', placeHead) : placeHead();
-
+// A trial, only for comparing: with ?photo=free in the address the map uses EOX's free Sentinel-2 photo (2016, CC BY 4.0)
+// in place of Esri's. Its sea has visible patches, so the sea is drawn over it in one colour.
+const FREE_PHOTO = new URLSearchParams(location.search).get('photo') === 'free';
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -159,8 +157,17 @@ const state = {
   hover: null,
   localAlways: false,
   terrain: true,
-  base: 'satellite',
-  collapsed: false,
+  // 'satellite' is the photo, what everyone sees first; 'streets' the light map, kept for whoever chose it last time.
+  base: (() => {
+    try {
+      return localStorage.getItem('base') === 'streets' ? 'streets' : 'satellite';
+    } catch {
+      return 'satellite';
+    }
+  })(),
+  collapsed: false, // computer: the page is folded away
+  mapOnly: false, // the opening text steps aside once the visitor moves the map
+  dim: null, // ids that stay bright while the rest of the network steps back
   rail: true,
   layersOpen: (() => {
     try {
@@ -169,16 +176,18 @@ const state = {
       return false;
     }
   })(),
-  tab: 'plan',
-  devThemes: new Set(),
+  devThemes: new Set(['energy', 'water', 'agri', 'housing', 'air', 'mining']),
   devStatus: new Set(['proposed', 'potential']), // Existing starts off: open data can mislead (e.g. water kiosks)
   pop: false,
-  page: null, // open page in the panel: 'coll:<key>', 'trip' or 'numbers'
+  devKeep: false, // development sites stay on the map outside their own section
+  page: null, // open page: 'routes', 'places', 'trip', 'numbers', 'dev', 'dept:<name>' or 'coll:<key>'
   trip: { from: null, to: null },
+  sort: 'id',
 };
 let plan, depts, byId;
 let tour = null; // guided tour state while it runs
 let dev, popData, stats, devById = new Map();
+let lines = null; // the numbered routes (lines.js)
 
 // ---------------------------------------------------------------------------
 // Map style
@@ -186,31 +195,52 @@ let dev, popData, stats, devById = new Map();
 // Haitian place names stay in their local (French) form, or Kreyòl when that language is chosen.
 const osmName = () => (getLang() === 'ht' ? ['coalesce', ['get', 'name:ht'], ['get', 'name:fr'], ['get', 'name']] : ['coalesce', ['get', 'name:fr'], ['get', 'name']]);
 const osmCountryName = () => ['coalesce', ['get', `name:${getLang()}`], ['get', 'name:en'], ['get', 'name']];
+const skyOf = (sat) => ({
+  'sky-color': sat ? '#0b1a2e' : '#cfe3ec',
+  'horizon-color': sat ? '#2b4a6b' : '#eef4f7',
+  'fog-color': sat ? '#1d3349' : '#e3edf2',
+  'sky-horizon-blend': 0.6,
+  'horizon-fog-blend': 0.6,
+  'fog-ground-blend': 0.85,
+  'atmosphere-blend': sat ? ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0] : 0,
+});
+// Where a town's name may stand around its dot, best first. On a phone Tiburon is so close to the left edge that a name
+// on its left is cut off, and Ouanaminthe the same on the right, so those two never go there.
+const NAME_ANCHORS = ['top', 'bottom', 'left', 'right', 'top-right', 'bottom-right', 'top-left', 'bottom-left'];
+const [TIBURON, OUANAMINTHE] = [87, 79];
+const anchorOffsets = (names) => ['literal', names.flatMap((a) => {
+  const r = a.includes('-') ? 0.8 / Math.SQRT2 : 0.8; // the same distances as text-radial-offset 0.8
+  return [a, [a.includes('left') ? r : a.includes('right') ? -r : 0, a.includes('top') ? r : a.includes('bottom') ? -r : 0]];
+})];
+const EDGE_ANCHORS = ['match', ['get', 'id'],
+  TIBURON, anchorOffsets(NAME_ANCHORS.filter((a) => !a.includes('right'))),
+  OUANAMINTHE, anchorOffsets(['left', 'top', 'bottom']),
+  anchorOffsets(NAME_ANCHORS)];
+
 const style = {
   version: 8,
   // A round Earth when zoomed out (it flattens to a normal map as you zoom in), with sky and haze at the horizon.
   projection: { type: 'globe' },
-  sky: {
-    'sky-color': '#0b1a2e',
-    'horizon-color': '#2b4a6b',
-    'fog-color': '#1d3349',
-    'sky-horizon-blend': 0.6,
-    'horizon-fog-blend': 0.6,
-    'fog-ground-blend': 0.85,
-    'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0],
-  },
+  sky: skyOf(state.base === 'satellite'),
   // One sun for the 3D buildings, in the east-south-east like the sun in models3d.js.
   light: { anchor: 'map', position: [1.3, 110, 40], intensity: 0.45, color: '#fff6e8' },
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sources: {
-    satellite: {
+    satellite: FREE_PHOTO ? {
+      type: 'raster',
+      tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'],
+      tileSize: 256,
+      maxzoom: 14, // one dot of this photo is 10 m wide, so closer tiles show nothing more
+      attribution: '<a href="https://s2maps.eu">Sentinel-2 cloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0',
+    } : {
       type: 'raster',
       tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
       tileSize: 256,
       // Zoom 19 photos are missing outside the big cities (Esri sends a "Map data not yet available" tile);
       // stretching zoom 18 looks almost the same and never shows that grey tile.
       maxzoom: 18,
-      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+      // Esri asks for these names (its service lists them under copyrightText; look again now and then) and for the words "Powered by Esri".
+      attribution: 'Powered by <a href="https://www.esri.com">Esri</a> | Imagery © Esri, Vantor, Earthstar Geographics, and the GIS User Community',
     },
     osm: {
       type: 'vector',
@@ -234,56 +264,57 @@ const style = {
     },
   },
   layers: [
-    { id: 'bg', type: 'background', paint: { 'background-color': '#0d1117' } },
-    { id: 'satellite', type: 'raster', source: 'satellite', paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.88, 'raster-contrast': 0.08 } },
+    { id: 'bg', type: 'background', paint: { 'background-color': state.base === 'satellite' ? '#0d2436' : '#c6dde7' } },
+    { id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: state.base === 'satellite' ? 'visible' : 'none' }, paint: { 'raster-saturation': -0.15, 'raster-brightness-max': 0.88, 'raster-contrast': 0.08 } },
+    ...(FREE_PHOTO ? [{ id: 'free-sea', type: 'fill', source: 'osm', 'source-layer': 'water', filter: ['==', ['get', 'class'], 'ocean'], paint: { 'fill-color': '#0c2538' } }] : []),
     ...streetLayers(),
     ...osmLabelLayers(),
   ],
 };
 
 // Read before the map is created: MapLibre writes its own `v=` into the hash on start-up.
-// A saved whole-globe view (e.g. a reload during the opening swoop) counts as no view, so the swoop replays.
+// A saved whole-globe view counts as no view, so the opening frames Haiti again.
 const hadView = Number(location.hash.match(/(?:^#|&)v=([\d.]+)/)?.[1] ?? 0) >= 3;
 // The street map: drawn here from the same OpenStreetMap vector tiles the labels come from (OpenFreeMap, no key),
 // so it stays sharp at every zoom. Every layer id starts with "st-" and all are hidden while the photo is shown
-// (see toggleBase). The relief shading sits between the land and the roads.
+// (see setBase). The relief shading sits between the land and the roads.
 function streetLayers() {
   const cls = (...c) => ['in', ['get', 'class'], ['literal', c]];
   const w = (...stops) => ['interpolate', ['exponential', 1.6], ['zoom'], ...stops];
-  const hidden = { visibility: 'none' };
+  const hidden = { visibility: state.base === 'satellite' ? 'none' : 'visible' };
   const fill = (id, layer, filter, paint, minzoom = 0) => ({ id, type: 'fill', source: 'osm', 'source-layer': layer, minzoom, ...(filter ? { filter } : {}), layout: hidden, paint });
   const line = (id, layer, filter, paint, minzoom = 0, layout = {}) => ({ id, type: 'line', source: 'osm', 'source-layer': layer, minzoom, filter, layout: { ...hidden, 'line-cap': 'round', 'line-join': 'round', ...layout }, paint });
   const isLine = ['==', ['geometry-type'], 'LineString'];
   // Roads in three groups, each as a darker edge with a lighter road on top; wider with zoom.
   const roads = [
-    ['minor', cls('minor', 'service'), 12.5, '#ffffff', '#cfc7b8', ['match', ['get', 'class'], 'service', 0.6, 1], [12.5, 0.6, 15, 3, 18, 14, 20, 44]],
-    ['mid', cls('secondary', 'tertiary'), 9, '#fff6d6', '#d9c88f', ['match', ['get', 'class'], 'tertiary', 0.8, 1], [9, 0.7, 13, 2.6, 15, 6, 18, 20, 20, 60]],
-    ['major', cls('motorway', 'trunk', 'primary'), 5, '#fbdc8c', '#cfa850', 1, [5, 0.6, 9, 1.6, 13, 4, 15, 8, 18, 26, 20, 76]],
+    ['minor', cls('minor', 'service'), 12.5, '#ffffff', '#d5d6d3', ['match', ['get', 'class'], 'service', 0.6, 1], [12.5, 0.6, 15, 3, 18, 14, 20, 44]],
+    ['mid', cls('secondary', 'tertiary'), 9, '#ffffff', '#cbcdca', ['match', ['get', 'class'], 'tertiary', 0.8, 1], [9, 0.7, 13, 2.6, 15, 6, 18, 20, 20, 60]],
+    ['major', cls('motorway', 'trunk', 'primary'), 5, '#ffffff', '#b4b8b8', 1, [5, 0.6, 9, 1.6, 13, 4, 15, 8, 18, 26, 20, 76]],
   ];
   const widths = (stops, scale, add) => w(...stops.flatMap((v, i) => (i % 2 ? [['+', ['*', v, scale], add]] : [v])));
   return [
-    { id: 'st-land', type: 'background', layout: hidden, paint: { 'background-color': '#f3f0e9' } },
-    fill('st-residential', 'landuse', cls('residential', 'suburb', 'neighbourhood'), { 'fill-color': '#ebe6dc' }),
-    fill('st-farm', 'landcover', cls('farmland'), { 'fill-color': '#eef0dc' }),
-    fill('st-grass', 'landcover', cls('grass'), { 'fill-color': '#dcebcc' }),
-    fill('st-wood', 'landcover', cls('wood'), { 'fill-color': '#cfe3bd' }),
-    fill('st-sand', 'landcover', cls('sand'), { 'fill-color': '#f4ebcb' }),
-    fill('st-wetland', 'landcover', cls('wetland'), { 'fill-color': '#cfe3d6' }),
-    fill('st-park', 'park', null, { 'fill-color': '#cfe5bf', 'fill-opacity': 0.4 }),
+    { id: 'st-land', type: 'background', layout: hidden, paint: { 'background-color': '#f4f4ef' } },
+    fill('st-residential', 'landuse', cls('residential', 'suburb', 'neighbourhood'), { 'fill-color': '#e9e8e3' }),
+    fill('st-farm', 'landcover', cls('farmland'), { 'fill-color': '#eff1e6' }),
+    fill('st-grass', 'landcover', cls('grass'), { 'fill-color': '#e6eedb' }),
+    fill('st-wood', 'landcover', cls('wood'), { 'fill-color': '#dbe8d0' }),
+    fill('st-sand', 'landcover', cls('sand'), { 'fill-color': '#f3eedb' }),
+    fill('st-wetland', 'landcover', cls('wetland'), { 'fill-color': '#d9e8e0' }),
+    fill('st-park', 'park', null, { 'fill-color': '#d6e6cb', 'fill-opacity': 0.4 }),
     fill('st-work', 'landuse', cls('industrial', 'commercial', 'retail', 'railway'), { 'fill-color': '#e7e1e6' }),
     fill('st-civic', 'landuse', cls('school', 'university', 'college', 'hospital', 'kindergarten'), { 'fill-color': '#f1e6d2' }),
     fill('st-sport', 'landuse', cls('pitch', 'stadium', 'playground', 'track'), { 'fill-color': '#d3e8c6' }),
     fill('st-cemetery', 'landuse', cls('cemetery'), { 'fill-color': '#d6e2cf' }),
-    fill('st-water', 'water', ['!=', ['get', 'brunnel'], 'tunnel'], { 'fill-color': '#a9d2e3' }),
-    line('st-waterway', 'waterway', ['!=', ['get', 'brunnel'], 'tunnel'], { 'line-color': '#a9d2e3', 'line-width': w(8, 0.5, 13, 1.6, 18, 9) }, 8),
-    { id: 'hillshade', type: 'hillshade', source: 'demShade', layout: hidden, paint: { 'hillshade-exaggeration': 0.3, 'hillshade-shadow-color': '#5b5f66' } },
+    fill('st-water', 'water', ['!=', ['get', 'brunnel'], 'tunnel'], { 'fill-color': '#c6dde7' }),
+    line('st-waterway', 'waterway', ['!=', ['get', 'brunnel'], 'tunnel'], { 'line-color': '#c6dde7', 'line-width': w(8, 0.5, 13, 1.6, 18, 9) }, 8),
+    { id: 'hillshade', type: 'hillshade', source: 'demShade', layout: hidden, paint: { 'hillshade-exaggeration': 0.42, 'hillshade-shadow-color': '#56635f', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#8a9a90' } },
     fill('st-airfield', 'aeroway', ['==', ['geometry-type'], 'Polygon'], { 'fill-color': '#dedad0' }, 11),
     line('st-taxiway', 'aeroway', ['all', isLine, cls('taxiway')], { 'line-color': '#d2cdc2', 'line-width': w(12, 1, 17, 16) }, 12, { 'line-cap': 'butt' }),
     line('st-runway', 'aeroway', ['all', isLine, cls('runway')], { 'line-color': '#c9c4b8', 'line-width': w(10, 1.5, 14, 14, 17, 60) }, 10, { 'line-cap': 'butt' }),
     line('st-path', 'transportation', cls('path', 'track'), { 'line-color': '#b9a88a', 'line-width': w(13.5, 0.6, 18, 3), 'line-dasharray': [2, 1.5] }, 13.5, { 'line-cap': 'butt' }),
     ...roads.map(([id, filter, minzoom, , edge, scale, stops]) => line(`st-road-${id}-edge`, 'transportation', filter, { 'line-color': edge, 'line-width': widths(stops, scale, 1.6) }, minzoom)),
     ...roads.map(([id, filter, minzoom, colour, , scale, stops]) => line(`st-road-${id}`, 'transportation', filter, { 'line-color': colour, 'line-width': widths(stops, scale, 0) }, minzoom)),
-    line('st-ferry', 'transportation', cls('ferry'), { 'line-color': '#6fa8c4', 'line-width': 1.2, 'line-dasharray': [3, 3] }, 8, { 'line-cap': 'butt' }),
+    line('st-ferry', 'transportation', cls('ferry'), { 'line-color': '#8db9cc', 'line-width': 1.2, 'line-dasharray': [3, 3] }, 8, { 'line-cap': 'butt' }),
     line('st-border', 'boundary', ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], { 'line-color': '#9a86a8', 'line-width': w(4, 0.8, 12, 2.2), 'line-dasharray': [4, 2] }, 3, { 'line-cap': 'butt' }),
     {
       id: 'st-road-names', type: 'symbol', source: 'osm', 'source-layer': 'transportation_name', minzoom: 13.5, filter: ['has', 'name'],
@@ -321,9 +352,8 @@ function osmLabelLayers() {
 const map = new maplibregl.Map({
   container: 'map',
   style,
-  // A first visit starts on the whole globe and swoops down to Haiti (see the end of the load handler).
-  center: hadView ? [-72.75, 18.95] : [-45, 12],
-  zoom: hadView ? (PHONE.matches ? 6.2 : 7.2) : PHONE.matches ? 0.6 : 1.4,
+  center: [-72.9, 19],
+  zoom: PHONE.matches ? 6.2 : 7,
   pitch: 0,
   minZoom: 0.5,
   maxPitch: 75,
@@ -332,14 +362,33 @@ const map = new maplibregl.Map({
   dragRotate: true,
 });
 window.__map = map; // handy for debugging in the console
+// On a phone the full credits start folded in their round button, so they do not cover the south of Haiti. MapLibre only
+// opens them by itself while this class is missing. OpenStreetMap and Esri want a credit in sight, so one thin line stays.
+if (PHONE.matches) {
+  map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.add('maplibregl-compact');
+  map.addControl({
+    onAdd() {
+      const el = document.createElement('div');
+      el.className = 'maplibregl-ctrl credit-line';
+      el.innerHTML = `© OpenStreetMap<span> · ${FREE_PHOTO ? 'Sentinel-2 cloudless by EOX' : 'Powered by Esri'}</span>`;
+      this.el = el;
+      return el;
+    },
+    onRemove() {
+      this.el.remove();
+    },
+  }, 'bottom-left');
+}
 
 // ---------------------------------------------------------------------------
 // Expressions
 // ---------------------------------------------------------------------------
-const catColor = ['match', ['get', 'category'], ...CAT_KEYS.flatMap((k) => [k, CATS[k].color]), '#ffffff'];
+const catColorFor = (sat) => ['case', ['==', ['get', 'mode'], RAIL_MODE], ['match', ['get', 'id'], ...Object.values(ROUTE_GROUPS).flatMap((g) => [g.ids, sat ? g.sat : g.map]), routeColor(0, sat)], ['match', ['get', 'category'], ...CAT_KEYS.flatMap((k) => [k, sat ? CATS[k].sat : CATS[k].color]), '#ffffff']];
+const catColor = catColorFor(false);
 const widthAt = (z) => {
-  const w = { 6: [2.2, 2.2, 2.2, 1.6, 1.7, 1, 1, 1.3, 1.4], 12: [5.5, 5.5, 5, 3.2, 4, 2.8, 2.8, 3, 2.6] }[z];
-  return ['match', ['get', 'category'], 'corridor', w[0], 'trunk', w[1], 'bridge', w[2], 'ferry', w[3], 'ring', w[4], 'feeder', w[5], 'urban', w[6], 'water', w[7], 'border', w[8], 1.5];
+  const w = { 6: [2.5, 2.5, 2.2, 1.6, 1.5, 1, 1, 1.3, 1.2], 12: [6, 6, 5, 3.2, 4, 2.8, 2.8, 3, 2.6] }[z];
+  const rail = ['case', ['in', ['get', 'id'], ['literal', ROUTE_GROUPS.core.ids]], z === 6 ? 3.6 : 8, w[0]]; // the main line is a little thicker
+  return ['match', ['get', 'category'], 'corridor', rail, 'trunk', rail, 'bridge', w[2], 'ferry', w[3], 'ring', w[4], 'feeder', w[5], 'urban', w[6], 'water', w[7], 'border', w[8], 1.5];
 };
 const lineWidth = ['interpolate', ['linear'], ['zoom'], 6, widthAt(6), 12, widthAt(12), 16, ['*', 1.6, widthAt(12)]];
 const widthPlus = (n6, n12 = n6) => ['interpolate', ['linear'], ['zoom'], 6, ['+', n6, widthAt(6)], 12, ['+', n12, widthAt(12)], 16, ['+', n12, ['*', 1.6, widthAt(12)]]];
@@ -357,33 +406,36 @@ const tierIs = (t) => ['==', ['get', 'tier'], t];
 const BLD_FROM = PHONE.matches ? 15 : 14.3;
 
 // Each data layer: id → base filter. Visibility/department filters are added on top.
+const CAPITAL = 71; // Port-au-Prince
 const DATA_LAYERS = [
   { id: 'water-fill', filter: ['all', isPoly, inCats(['water'])], type: 'fill', paint: { 'fill-color': '#22D3EE', 'fill-opacity': 0.32 } },
   { id: 'site-fill', filter: ['all', isPoly, inCats(['site'])], type: 'fill', paint: { 'fill-color': '#FB923C', 'fill-opacity': 0.3 } },
   { id: 'site-outline', filter: ['all', isPoly, inCats(['site'])], type: 'line', paint: { 'line-color': '#FB923C', 'line-width': 1.5 } },
-  { id: 'casing-local', filter: ['all', isLine, tierIs('local'), ['!', inCats(['ferry', 'border'])]], type: 'line', minzoom: LOCAL_MINZOOM, local: true, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#05070a', 'line-opacity': 0.5, 'line-width': casingWidth } },
+  { id: 'casing-local', filter: ['all', isLine, tierIs('local'), ['!', inCats(['ferry', 'border'])]], type: 'line', minzoom: LOCAL_MINZOOM, local: true, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 1, 'line-width': casingWidth } },
   { id: 'lines-local', filter: ['all', isLine, tierIs('local'), ['!', inCats(['ferry', 'border'])]], type: 'line', minzoom: LOCAL_MINZOOM, local: true, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': catColor, 'line-width': lineWidth } },
-  { id: 'casing-national', filter: ['all', isLine, tierIs('national'), ['!', inCats(['ferry', 'border'])]], type: 'line', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#05070a', 'line-opacity': 0.55, 'line-width': casingWidth } },
-  { id: 'lines-national', filter: ['all', isLine, tierIs('national'), ['!', inCats(['ferry', 'border'])]], type: 'line', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': catColor, 'line-width': lineWidth } },
-  { id: 'casing-dashed', filter: ['all', isLine, inCats(['ferry', 'border'])], type: 'line', layout: { 'line-join': 'round' }, paint: { 'line-color': '#05070a', 'line-opacity': 0.5, 'line-width': casingWidth } },
+  { id: 'casing-national', filter: ['all', isLine, tierIs('national'), ['!', inCats(['ferry', 'border'])]], type: 'line', layout: { 'line-sort-key': ['case', ['in', ['get', 'id'], ['literal', ROUTE_GROUPS.core.ids]], 1, 0], 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 1, 'line-width': casingWidth } },
+  { id: 'lines-national', filter: ['all', isLine, tierIs('national'), ['!', inCats(['ferry', 'border'])]], type: 'line', layout: { 'line-sort-key': ['case', ['in', ['get', 'id'], ['literal', ROUTE_GROUPS.core.ids]], 1, 0], 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': catColor, 'line-width': lineWidth } },
+  { id: 'casing-dashed', filter: ['all', isLine, inCats(['ferry', 'border'])], type: 'line', layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 1, 'line-width': casingWidth } },
   { id: 'lines-dashed', filter: ['all', isLine, inCats(['ferry', 'border'])], type: 'line', layout: { 'line-join': 'round' }, paint: { 'line-color': catColor, 'line-width': lineWidth, 'line-dasharray': [2, 1.2] } },
   { id: 'rail-marks', filter: ['all', isLine, ['==', ['get', 'mode'], RAIL_MODE]], type: 'line', layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.7, 12, 1.6], 'line-dasharray': [2, 3] } },
   { id: 'points-infra', filter: ['all', isPoint, inCats(INFRA)], type: 'circle', minzoom: 8.6, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8.5, 3.5, 13, 6], 'circle-color': ['match', ['get', 'category'], 'station', '#1e1533', 'terminal', '#0c2a3a', '#082f35'], 'circle-stroke-color': catColor, 'circle-stroke-width': 2.5 } },
   { id: 'points-local', filter: ['all', isPoint, tierIs('local')], type: 'circle', minzoom: 9.4, local: true, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 5], 'circle-color': catColor, 'circle-stroke-color': '#0d1117', 'circle-stroke-width': 1.5 } },
-  { id: 'points-national', filter: ['all', isPoint, tierIs('national'), ['!', inCats(INFRA)]], type: 'circle', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['match', ['get', 'category'], 'water', 2.5, 4], 12, ['match', ['get', 'category'], 'water', 4, 7]], 'circle-color': catColor, 'circle-stroke-color': '#0d1117', 'circle-stroke-width': 2 } },
+  { id: 'points-national', filter: ['all', isPoint, tierIs('national'), ['!', inCats(INFRA)]], type: 'circle', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['match', ['get', 'id'], CAPITAL, 6, ['match', ['get', 'category'], 'water', 2.5, 4.4]], 12, ['match', ['get', 'id'], CAPITAL, 10, ['match', ['get', 'category'], 'water', 4, 8]]], 'circle-color': catColor, 'circle-stroke-color': '#0d1117', 'circle-stroke-width': 2 } },
   // Local road and micro-ring names, close up only. Labels are listed lowest priority first: where two would
   // overlap, the one higher in this list wins (national towns → national routes → local towns → local roads).
   { id: 'labels-lines-local', filter: ['all', isLine, tierIs('local'), inCats(['feeder', 'urban', 'ring'])], type: 'symbol', minzoom: 11, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 10.5, 'text-max-angle': 30, 'symbol-spacing': 380, 'text-padding': 6 }, paint: { 'text-color': catColor, 'text-halo-color': '#05070a', 'text-halo-width': 1.5 } },
   { id: 'labels-local', filter: ['all', isPoint, tierIs('local')], type: 'symbol', minzoom: 10.2, local: true, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true }, paint: { 'text-color': '#E2E8F0', 'text-halo-color': '#05070a', 'text-halo-width': 1.5 } },
   { id: 'labels-infra', filter: ['all', isPoint, inCats(INFRA)], type: 'symbol', minzoom: 10.6, layout: { 'text-field': infraLabel(), 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true }, paint: { 'text-color': catColor, 'text-halo-color': '#05070a', 'text-halo-width': 1.5 } },
-  { id: 'labels-lines', filter: ['all', isLine, tierIs('national'), inCats(['corridor', 'trunk', 'bridge', 'ferry', 'ring', 'water'])], type: 'symbol', minzoom: 8.4, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-max-angle': 30, 'symbol-spacing': 420, 'text-padding': 4 }, paint: { 'text-color': catColor, 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
-  { id: 'labels-national', filter: ['all', isPoint, tierIs('national'), ['!', inCats(INFRA)]], type: 'symbol', minzoom: 4.8, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, 10.5, 10, 13.5], 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 0.8, 'text-max-width': 10, 'text-optional': true }, paint: { 'text-color': ['match', ['get', 'category'], 'water', '#A5F3FC', 'site', '#FED7AA', '#FFFFFF'], 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
+  { id: 'labels-lines', filter: ['all', isLine, tierIs('national'), ['!=', ['get', 'mode'], RAIL_MODE], inCats(['corridor', 'trunk', 'bridge', 'ferry', 'ring', 'water'])], type: 'symbol', minzoom: 8.4, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-max-angle': 30, 'symbol-spacing': 420, 'text-padding': 4 }, paint: { 'text-color': catColor, 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
+  { id: 'labels-national', filter: ['all', isPoint, tierIs('national'), ['!', inCats(INFRA)]], type: 'symbol', minzoom: 4.8, layout: { 'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'id'], CAPITAL], '', ['==', ['get', 'category'], 'city'], ['get', 'name'], ''], 8.2, ['case', ['==', ['get', 'id'], CAPITAL], '', ['get', 'name']], 9, ['get', 'name']], 'symbol-sort-key': ['match', ['get', 'category'], 'city', 1, 2], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, PHONE.matches ? 10 : 11, 10, 14.5], ...(PHONE.matches ? { 'text-variable-anchor-offset': EDGE_ANCHORS } : { 'text-variable-anchor': NAME_ANCHORS, 'text-radial-offset': 0.8 }), 'text-max-width': ['step', ['zoom'], PHONE.matches ? 6 : 10, 7.5, 10], 'text-optional': true }, paint: { 'text-color': ['match', ['get', 'category'], 'water', '#A5F3FC', 'site', '#FED7AA', '#FFFFFF'], 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
+  // On the whole-country view five routes meet at the capital and would crowd its name out, so it always shows, over the bay.
+  { id: 'labels-capital', filter: ['==', ['get', 'id'], CAPITAL], type: 'symbol', maxzoom: 9, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11.5, 9, 14], 'text-anchor': 'bottom-right', 'text-offset': [-0.35, -0.3], 'text-max-width': 20, 'text-allow-overlap': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
   // In 3D a building in front of a line hides that stretch of it. This repeats every plan line as a row of dots in
   // the line's colour, drawn over the buildings, so a route can still be followed through a town. Shown only while
   // the 3D buildings are (see syncBuildings); on the line itself the dots are the line's own colour and vanish.
   { id: 'lines-over', filter: ['all', isLine, ['!', inCats(['ferry', 'border'])]], type: 'symbol', minzoom: BLD_FROM + 0.4, layout: { visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 14, 'icon-image': 'line-dot', 'icon-size': ['match', ['get', 'tier'], 'national', 1, 0.7], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0 }, paint: { 'icon-color': catColor, 'icon-opacity': 0.92 } },
 ];
-const INTERACTIVE = ['icons-plan-major', 'icons-plan-minor', 'icons-dev-main', 'icons-dev-minor', 'haz-quakes', 'dev-points-main', 'dev-points-minor', 'points-infra', 'points-national', 'points-local', 'dev-lines-solid', 'dev-lines-dashed', 'lines-dashed', 'lines-national', 'lines-local', 'water-fill', 'site-fill', 'dev-fill', 'haz-storms'];
+const INTERACTIVE = ['route-badges', 'route-badges-near', 'icons-plan-major', 'icons-plan-minor', 'icons-dev-main', 'icons-dev-minor', 'haz-quakes', 'dev-points-main', 'dev-points-minor', 'points-infra', 'points-national', 'points-local', 'dev-lines-solid', 'dev-lines-dashed', 'lines-dashed', 'lines-national', 'lines-local', 'water-fill', 'site-fill', 'dev-fill', 'haz-storms'];
 
 function catFilter() {
   const hidden = [...state.hidden];
@@ -392,13 +444,19 @@ function catFilter() {
 function deptOpacity(on = 1, off = 0.16) {
   return state.dept ? ['case', ['==', ['get', 'dept'], state.dept], on, off] : on;
 }
+// While one route, list or trip is open, the rest of the national network steps back.
+const DIMMED = new Set(['casing-national', 'lines-national', 'casing-dashed', 'lines-dashed', 'rail-marks']);
+function setDim(ids) {
+  state.dim = ids;
+  applyFilters();
+}
 function applyFilters() {
   if (!map.getSource('plan')) return;
   for (const L of DATA_LAYERS) {
     map.setFilter(L.id, ['all', L.filter, catFilter()]);
     const prop = { fill: 'fill-opacity', line: 'line-opacity', circle: 'circle-opacity', symbol: 'text-opacity' }[L.type];
-    const base = L.paint[prop] ?? 1;
-    map.setPaintProperty(L.id, prop, typeof base === 'number' ? deptOpacity(base, base * 0.16) : base);
+    const base = (L.paint[prop] ?? 1) * (state.dim && DIMMED.has(L.id) ? 0.2 : 1);
+    map.setPaintProperty(L.id, prop, Number.isFinite(base) ? deptOpacity(base, base * 0.16) : L.paint[prop]);
     if (L.type === 'circle') map.setPaintProperty(L.id, 'circle-stroke-opacity', deptOpacity(1, 0.16));
     if (L.local) map.setLayerZoomRange(L.id, state.localAlways ? 0 : L.minzoom, 24);
   }
@@ -414,13 +472,71 @@ function applyFilters() {
   const sel = state.dept && depts.features.find((f) => f.properties.name === state.dept);
   map.getSource('dept-mask').setData({ type: 'FeatureCollection', features: sel ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ...sel.geometry.coordinates.map((poly) => poly[0])] } }] : [] });
   map.setLayoutProperty('rail-marks', 'visibility', state.rail ? 'visible' : 'none');
+  if (map.getLayer('flow-national')) map.setLayoutProperty('flow-national', 'visibility', state.dim ? 'none' : 'visible');
+  for (const id of ['route-badges', 'route-badges-near']) {
+    if (!map.getLayer(id)) continue;
+    map.setFilter(id, id === 'route-badges' ? catFilter() : ['all', isLine, ['==', ['get', 'mode'], RAIL_MODE], catFilter()]);
+    map.setPaintProperty(id, 'icon-opacity', state.dim ? ['case', ['in', ['get', 'id'], ['literal', state.dim]], 1, 0.28] : deptOpacity(1, 0.25));
+  }
+}
+
+// The light map and the satellite photo need different inks. Everything that changes between them is listed here.
+function themeMap() {
+  const sat = state.base === 'satellite';
+  const c = (light, dark) => (sat ? dark : light);
+  const cat = catColorFor(sat);
+  const halo = c('#ffffff', '#05070a'), ink = c('#14171C', '#ffffff');
+  document.body.dataset.base = state.base;
+  const set = (ids, prop, v) => [ids].flat().forEach((id) => map.getLayer(id) && map.setPaintProperty(id, prop, v));
+  set('bg', 'background-color', c('#c6dde7', '#0d2436'));
+  set(['casing-local', 'casing-national', 'casing-dashed'], 'line-color', c('#ffffff', 'rgba(5,7,10,0.6)'));
+  set(['lines-local', 'lines-national', 'lines-dashed', 'sel-glow', 'sel-line'], 'line-color', cat);
+  set(['labels-lines-local', 'labels-infra', 'labels-lines'], 'text-color', cat);
+  set('lines-over', 'icon-color', cat);
+  set('points-infra', 'circle-color', c('#ffffff', '#14171C'));
+  set('points-infra', 'circle-stroke-color', cat);
+  set('points-local', 'circle-color', c('#ffffff', '#CBD5E1'));
+  set('points-local', 'circle-stroke-color', c('#6B7683', '#0d1117'));
+  set('points-national', 'circle-color', ['match', ['get', 'category'], 'city', c('#14171C', '#ffffff'), cat]);
+  set('points-national', 'circle-stroke-color', c('#ffffff', '#0d1117'));
+  set('points-national', 'circle-stroke-width', ['match', ['get', 'category'], 'city', 2.2, 1.8]);
+  set('labels-capital', 'text-color', ink);
+  set('labels-national', 'text-color', ['match', ['get', 'category'], 'water', c('#2B6F8E', '#A5F3FC'), 'site', c('#8A3F05', '#FED7AA'), ink]);
+  set('labels-local', 'text-color', c('#5B636E', '#D5DCE4'));
+  set('dev-labels', 'text-color', c('#3C434D', devColor));
+  set('haz-quake-labels', 'text-color', c('#8F1D1D', '#FECACA'));
+  set('rivers-labels', 'text-color', c('#2B6F8E', '#A5F3FC'));
+  set('rivers-osm', 'line-color', c('#8DBCCF', '#22D3EE'));
+  set('water-fill', 'fill-color', c('#8FC3D8', '#22D3EE'));
+  set('dept-labels', 'text-color', c('#5A6470', '#FCD34D'));
+  set('dept-soft', 'fill-opacity', c(['interpolate', ['linear'], ['zoom'], 7, 0.5, 8.5, 0.3, 10.2, 0], 0));
+  set('dept-line', 'line-color', c('#66717D', '#ffffff'));
+  set('dept-line', 'line-opacity', c(0.6, 0.5));
+  set('dept-focus', 'line-color', ink);
+  set('dept-mask', 'fill-color', c('#EDF2F4', '#000000'));
+  set('dept-mask', 'fill-opacity', c(0.72, 0.5));
+  set('dept-tint', 'fill-opacity', c(0, 0.06));
+  set('hover-line', 'line-color', ink);
+  set('hover-line', 'line-opacity', c(0.28, 0.55));
+  set(['sel-point', 'dev-sel', 'haz-sel-pt'], 'circle-stroke-color', c(RED, '#ffffff'));
+  set(['dev-sel-line', 'haz-sel-line', 'haz-live-track'], 'line-color', ink);
+  set('haz-live-cone', 'fill-color', ink);
+  set('today-line', 'line-color', c('#4A525D', '#FCA5A5'));
+  set('osm-country', 'text-color', c('#8A93A0', '#CBD5E1'));
+  set(['osm-towns', 'osm-islands', 'osm-villages', 'osm-suburbs', 'osm-peaks', 'osm-airports'], 'text-color', c('#5B636E', '#E2E8F0'));
+  set('osm-water', 'text-color', c('#4F8AA6', '#A5D8EC'));
+  set('osm-peak-dot', 'circle-color', c('#7C8792', '#F5F5F4'));
+  for (const l of map.getStyle().layers) if (l.type === 'symbol' && !/^st-/.test(l.id) && l.layout?.['text-field']) set(l.id, 'text-halo-color', halo);
+  map.setSky(skyOf(sat));
+  setHL(...(setHL.last ?? []));
 }
 
 // ---------------------------------------------------------------------------
 // Load
 // ---------------------------------------------------------------------------
-// The data files carry the release version too, so a phone never mixes new code with old data.
-const getJSON = (u) => fetch(`${u}?v=20261117l`).then((r) => r.json());
+// Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
+// (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261221g`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -450,6 +566,9 @@ map.on('load', async () => {
 
   // Selected-department spotlight: everything outside is darkened, the department gets a light tint.
   map.addSource('dept-mask', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  // Each department has a soft tint of its own, under every name and line. It fades out as you come close.
+  const under = map.getStyle().layers.find((l) => l.id.startsWith('osm-'))?.id;
+  map.addLayer({ id: 'dept-soft', type: 'fill', source: 'depts', maxzoom: 10.5, paint: { 'fill-color': ['match', ['get', 'name'], ...Object.entries(DEPT_TINT).flat(), '#ffffff'], 'fill-antialias': false, 'fill-opacity': 0 } }, under);
   map.addLayer({ id: 'dept-mask', type: 'fill', source: 'dept-mask', paint: { 'fill-color': '#000000', 'fill-opacity': 0.5 } });
   map.addLayer({ id: 'dept-tint', type: 'fill', source: 'depts', filter: ['==', ['get', 'name'], ''], paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.06 } });
   map.addSource('rivers', { type: 'geojson', data: rivers });
@@ -460,7 +579,7 @@ map.on('load', async () => {
   addLineDot();
   for (const L of DATA_LAYERS) {
     if (L.type === 'symbol') continue;
-    map.addLayer({ id: L.id, type: L.type, source: 'plan', filter: L.filter, ...(L.minzoom ? { minzoom: L.minzoom } : {}), ...(L.layout ? { layout: L.layout } : {}), paint: L.paint });
+    map.addLayer({ id: L.id, type: L.type, source: 'plan', filter: L.filter, ...(L.minzoom ? { minzoom: L.minzoom } : {}), ...(L.maxzoom ? { maxzoom: L.maxzoom } : {}), ...(L.layout ? { layout: L.layout } : {}), paint: L.paint });
   }
 
   addDevLayers();
@@ -474,18 +593,35 @@ map.on('load', async () => {
   map.addLayer({ id: 'sel-point', type: 'circle', source: 'plan', filter: ['==', ['get', 'id'], -1], paint: { 'circle-radius': 13, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } });
   addHighlightLayers();
 
-  map.addLayer({ id: 'dept-labels', type: 'symbol', source: 'dept-labels', minzoom: 5.5, maxzoom: 9.2, layout: { 'text-field': ['upcase', ['get', 'name']], 'text-font': ['Noto Sans Bold'], 'text-size': 11.5, 'text-letter-spacing': 0.28, 'text-allow-overlap': false }, paint: { 'text-color': '#FCD34D', 'text-opacity': 0.85, 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } });
+  map.addLayer({ id: 'dept-labels', type: 'symbol', source: 'dept-labels', minzoom: 5.5, maxzoom: 9.2, layout: { 'text-field': ['upcase', ['get', 'name']], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-letter-spacing': 0.22, 'text-max-width': 20, 'text-padding': 1, 'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'], 'text-radial-offset': 1.4, 'text-allow-overlap': false }, paint: { 'text-color': '#FCD34D', 'text-opacity': 0.85, 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } });
   for (const L of DATA_LAYERS) {
     if (L.type !== 'symbol') continue;
-    map.addLayer({ id: L.id, type: 'symbol', source: 'plan', filter: L.filter, ...(L.minzoom ? { minzoom: L.minzoom } : {}), layout: L.layout, paint: L.paint });
+    map.addLayer({ id: L.id, type: 'symbol', source: 'plan', filter: L.filter, ...(L.minzoom ? { minzoom: L.minzoom } : {}), ...(L.maxzoom ? { maxzoom: L.maxzoom } : {}), layout: L.layout, paint: L.paint });
   }
   addIconLayers();
   addModels();
+  lines = createLines({ t, esc, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE, displayName, plan: () => plan, places: tripPlaces, today: () => today, numbers: () => numbers });
+  addRouteBadges();
 
   map.addLayer({ id: 'dev-labels', type: 'symbol', source: 'dev', minzoom: 9.2, filter: ['all', ['in', ['get', 'status'], ['literal', ['proposed', 'potential']]], isPoint], layout: { 'text-field': devLabelExpr(), 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 10, 'text-optional': true }, paint: { 'text-color': devColor, 'text-halo-color': '#05070a', 'text-halo-width': 1.5 } }, 'labels-local');
   map.addLayer({ id: 'rivers-labels', type: 'symbol', source: 'rivers', minzoom: 9.5, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Italic'], 'text-size': 10.5, 'symbol-spacing': 500 }, paint: { 'text-color': '#A5F3FC', 'text-halo-color': '#05070a', 'text-halo-width': 1.3 } }, 'labels-local');
   if (state.terrain) map.setTerrain({ source: 'dem', exaggeration: reliefAt(map.getZoom()) });
   map.on('zoom', applyRelief);
+  const turned = () => document.body.classList.toggle('turned', Math.abs(map.getBearing()) > 1);
+  map.on('rotate', turned);
+  turned();
+  // Town dots, names and route numbers are hidden while MapLibre thinks a hill stands in front of them, and it only
+  // looks again when the camera moves. So once new terrain has arrived, tell it to look again (checked with 5.24).
+  let settle = 0;
+  map.on('sourcedata', (e) => {
+    if (e.sourceId !== 'dem' || !e.tile) return;
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      const f = map.painter?.terrainFacilitator;
+      if (f) f.depthDirty = true;
+      map.triggerRepaint();
+    }, 180);
+  });
   // Bigger map labels on phones.
   if (PHONE.matches) {
     for (const layer of map.getStyle().layers) {
@@ -495,40 +631,27 @@ map.on('load', async () => {
       else if (Array.isArray(size) && size[0] === 'interpolate') map.setLayoutProperty(layer.id, 'text-size', size.map((v, i) => (i > 2 && i % 2 === 0 && typeof v === 'number' ? v * 1.25 : v)));
     }
   }
+  themeMap();
   applyFilters();
   applyDevFilters();
   buildPanel();
   wireMap();
   animateDash();
 
-  const fRaw = new URLSearchParams(location.hash.slice(1)).get('f');
-  const f = fRaw && /^d\d+$/.test(fRaw) ? fRaw : Number(fRaw);
-  if (typeof f === 'string' && devById.has(f)) {
-    setTab('dev');
-    const p = devById.get(f).properties;
-    state.devThemes.add(p.theme);
-    applyDevFilters();
-    renderDevPanel();
-    select(f, { move: !hadView });
-  } else if (f && byId.has(f)) select(f, { move: !hadView });
-  else if (!hadView) {
-    // Let the globe draw for a moment, then swoop down to Haiti.
-    const swoop = () => {
-      if (swoop.done || state.selected != null) return;
-      swoop.done = true;
-      const cam = safeCam(HAITI_BOUNDS, { padding: PHONE.matches ? { top: 40, left: 2, right: 44, bottom: 170 } : pad() });
-      if (cam) map.flyTo({ ...cam, pitch: PHONE.matches ? 0 : 38, bearing: PHONE.matches ? 0 : -4, duration: 4800, curve: 1.6, essential: true });
-    };
-    map.once('idle', () => setTimeout(swoop, 500));
-    setTimeout(swoop, 2500);
-  }
-  if (!f) setTimeout(maybeShowHint, hadView ? 1500 : 6500);
+  // What to open: a page kept by a reload, else the item in a shared link (#f=ID), else the opening.
+  const st = history.state?.app ? history.state : { app: true, d: 0, page: null, sel: idInHash(), ov: null };
+  history.replaceState({ ...st, ov: null }, '', location.href);
+  if (st.sel != null && !hadView) map.jumpTo({ center: [-72.9, 19], zoom: PHONE.matches ? 6.2 : 7 });
+  show({ ...st, ov: null }, { move: !hadView });
+  if (!hadView && st.sel == null && !st.page) homeView(0);
 });
 
 // ---------------------------------------------------------------------------
 // Controls
 // ---------------------------------------------------------------------------
 const ICONS = {
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500Z" fill="currentColor"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
   chevDown: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   layers: '<svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>',
@@ -594,67 +717,42 @@ class ButtonsControl {
     const el = document.createElement('div');
     el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
     el.innerHTML = `
+      <button class="ctl" id="btnLayers" aria-expanded="false">${ICONS.layers}</button>
       <button class="ctl ${state.terrain ? 'on' : ''}" id="btn3d" aria-pressed="${state.terrain}">3D</button>
-      <button class="ctl" id="btnBase">${ICONS.map}</button>
-      <button class="ctl" id="btnZoomT"></button>
-      <button class="ctl" id="btnShare">${ICONS.share}</button>`;
+      <button class="ctl" id="btnZoomT"></button>`;
+    el.querySelector('#btnLayers').onclick = () => toggleOverlay('layers');
     el.querySelector('#btn3d').onclick = toggleTerrain;
-    el.querySelector('#btnBase').onclick = toggleBase;
     // One button for zooming: in on what you're looking at, or back out to all of Haiti (it replaces Home).
     el.querySelector('#btnZoomT').onclick = zoomToggle;
     map.on('zoomend', updateZoomToggle);
     setTimeout(updateZoomToggle);
-    el.querySelector('#btnShare').onclick = () => share();
     return el;
   }
   onRemove() {}
 }
-class LangControl {
-  onAdd() {
-    const el = document.createElement('div');
-    el.className = 'maplibregl-ctrl maplibregl-ctrl-group lang-ctl';
-    el.innerHTML = `<button class="ctl" id="btnLang" aria-haspopup="true" aria-expanded="false">${ICONS.globe}<span id="langCode"></span></button>
-      <div class="lang-menu" id="langMenu" role="menu" hidden>${LANGS.map((l) => `<button role="menuitemradio" data-lang="${l.code}">${l.label}</button>`).join('')}</div>`;
-    const btn = el.querySelector('#btnLang');
-    const menu = el.querySelector('#langMenu');
-    const close = () => {
-      menu.hidden = true;
-      btn.setAttribute('aria-expanded', 'false');
-    };
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      menu.hidden = !menu.hidden;
-      btn.setAttribute('aria-expanded', String(!menu.hidden));
-      if (!menu.hidden) menu.querySelector(`[data-lang="${getLang()}"]`)?.focus();
-    };
-    menu.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => {
-      close();
-      if (b.dataset.lang !== getLang()) changeLang(b.dataset.lang);
-    }));
-    document.addEventListener('click', (e) => !el.contains(e.target) && close());
-    el.addEventListener('keydown', (e) => e.key === 'Escape' && (close(), btn.focus()));
-    return el;
-  }
-  onRemove() {}
-}
-map.addControl(new LangControl(), 'top-right');
-// The same choice, always in view at the top of the panel: every language written in its own words, so a
-// visitor spots theirs at a glance (the small globe button on the map was easy to miss).
+map.addControl(new ButtonsControl(), 'top-right');
 {
-  const row = $('#langRow');
-  row.innerHTML = LANGS.map((l) => `<button type="button" role="radio" data-lang="${l.code}" lang="${l.code}">${l.code === 'ht' ? 'Kreyòl' : l.label}</button>`).join('');
-  row.querySelectorAll('[data-lang]').forEach((b) => (b.onclick = () => b.dataset.lang !== getLang() && changeLang(b.dataset.lang)));
-  // First visit (nothing chosen yet): a short glow so people notice they can switch.
-  let chosen = null;
-  try { chosen = localStorage.getItem('langChosen'); } catch { /* storage unavailable */ }
-  if (!chosen && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    row.classList.add('nudge');
-    setTimeout(() => row.classList.remove('nudge'), 4200);
-  }
+  // Language menu in the top bar: every language written in its own words.
+  const btn = $('#btnLang'), menu = $('#langMenu');
+  menu.innerHTML = LANGS.map((l) => `<button role="menuitemradio" data-lang="${l.code}" lang="${l.code}">${l.label}</button>`).join('');
+  const close = () => {
+    menu.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+  };
+  btn.onclick = () => {
+    menu.hidden = !menu.hidden;
+    btn.setAttribute('aria-expanded', String(!menu.hidden));
+    if (!menu.hidden) menu.querySelector(`[data-lang="${getLang()}"]`)?.focus();
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-lang]');
+    if (b && b.dataset.lang !== getLang()) changeLang(b.dataset.lang);
+    if (b || !$('#lang').contains(e.target)) close();
+  });
+  $('#lang').addEventListener('keydown', (e) => e.key === 'Escape' && (close(), btn.focus()));
 }
 // Compass only (tap to face north / flatten the tilt): pinch, the mouse wheel and the zoom button cover zooming.
 map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), 'top-right');
-map.addControl(new ButtonsControl(), 'top-right');
 // Smart zoom (the button in the main group): zoomed out → zoom in on what you're looking at (or the selected
 // item); zoomed in → back out to all of Haiti. The icon shows which way the next tap goes.
 const ZOOM_SPLIT = 9;
@@ -689,34 +787,48 @@ function toggleTerrain() {
   if (!state.terrain) map.easeTo({ pitch: 0, duration: 900 });
   syncBuildings();
 }
-function toggleBase() {
-  state.base = state.base === 'satellite' ? 'streets' : 'satellite';
-  const sat = state.base === 'satellite';
+function setBase(base, { quiet = false } = {}) {
+  if (state.base === base) return;
+  state.base = base;
+  const sat = base === 'satellite';
   map.setLayoutProperty('satellite', 'visibility', sat ? 'visible' : 'none');
   for (const l of map.getStyle().layers) if (l.id.startsWith('st-') || l.id === 'hillshade') map.setLayoutProperty(l.id, 'visibility', sat ? 'none' : 'visible');
+  document.body.dataset.base = base;
+  themeMap();
   syncBuildings();
-  applyControlText();
-  toast(t(sat ? 'toast.sat' : 'toast.streets'));
+  syncLayersPanel();
+  if (!quiet) toast(t(sat ? 'toast.sat' : 'toast.streets'));
 }
-function resetView() {
-  stopFly();
-  closeSelection.saved = null;
-  clearSelection();
-  setDept(null, { move: false });
-  fitView(HAITI_BOUNDS, { padding: pad(), pitch: state.terrain ? 38 : 0, bearing: 0, duration: 1400 });
+// Rides and 3D views are about the real landscape, so they switch to the satellite photo and back again after.
+let photoLent = false;
+function lendPhoto() {
+  if (state.base === 'satellite') return;
+  photoLent = true;
+  setBase('satellite', { quiet: true });
+}
+function returnPhoto() {
+  if (!photoLent) return;
+  photoLent = false;
+  setBase('streets', { quiet: true });
 }
 
+// The part of the map covered by the page, so the camera can centre things in what is left.
+const TOPBAR = 64, TABBAR = 60, PEEK = 148;
+function leftCover() {
+  if (PHONE.matches || state.collapsed) return 0;
+  if (document.body.dataset.view === 'home') return state.mapOnly || document.body.classList.contains('riding') ? 0 : 470;
+  return $('#panel').offsetWidth;
+}
+// The whole country: on a phone a little to the left, so that Ouanaminthe's name fits on the screen, and a little up,
+// so that Port-Salut's name stays clear of the line of credits.
+const homePad = () => (PHONE.matches ? { ...pad(), left: 14, right: 86, bottom: pad().bottom + 26 } : pad());
 function pad() {
-  if (tour && PHONE.matches) return { top: 230, bottom: 40, left: 24, right: 64 };
-  if (tour) return { top: 60, bottom: 220, left: state.collapsed ? 60 : $('#panel').getBoundingClientRect().right + 40, right: 80 };
-  if (state.collapsed) return { top: 60, bottom: 60, left: 60, right: 70 };
   if (PHONE.matches) {
-    // Use the sheet's target height (it may still be animating).
     const st = $('#panel').dataset.state;
-    const h = st === 'peek' ? 176 : window.innerHeight * (st === 'tall' ? 0.75 : 0.52);
-    return { top: 60, left: 24, right: 64, bottom: h + 16 };
+    const h = tour ? 250 : st === 'peek' ? PEEK : (window.innerHeight - TABBAR) * 0.52;
+    return { top: 118, left: 30, right: 56, bottom: TABBAR + h + 14 }; // clear of the row of map buttons
   }
-  return { top: 60, bottom: 60, left: $('#panel').getBoundingClientRect().right + 40, right: 80 };
+  return { top: TOPBAR + 40, bottom: tour ? 260 : 48, left: leftCover() + 44, right: 84 };
 }
 
 // ---------------------------------------------------------------------------
@@ -778,11 +890,22 @@ function wireMap() {
   });
   map.on('click', (e) => {
     const id = pickAt(e.point);
-    if (id) select(id, { move: true, fromMap: true });
-    else if (state.selected) closeSelection();
+    if (id) select(id);
+    else if (state.selected != null) go({ page: state.page });
   });
-  // Any user gesture cancels a fly-along.
-  for (const ev of ['mousedown', 'touchstart', 'wheel']) map.getCanvasContainer().addEventListener(ev, () => flying && stopFly(), { passive: true });
+  // The opening text makes room as soon as the visitor takes hold of the map.
+  const stepAside = (e) => {
+    if (!e.originalEvent || state.page || state.selected != null || state.mapOnly) return;
+    if (PHONE.matches) return setSheet('peek');
+    state.mapOnly = true;
+    document.body.classList.add('map-only');
+  };
+  for (const ev of ['dragstart', 'zoomstart', 'rotatestart']) map.on(ev, stepAside);
+  // Any user gesture cancels a fly-along or Cap-Haïtien 3D train ride.
+  for (const ev of ['mousedown', 'touchstart', 'wheel']) map.getCanvasContainer().addEventListener(ev, () => {
+    if (flying) stopFly();
+    if (cap3d?.riding) stopCap3dRide();
+  }, { passive: true });
 }
 
 // Marching-ants dash on the selected route.
@@ -809,9 +932,17 @@ let selectToken = 0;
 let profileMarker = null;
 
 function setHashParam(key, val) {
+  history.replaceState(history.state, '', hashWith(key, val));
+}
+function hashWith(key, val) {
   const params = location.hash.replace(/^#/, '').split('&').filter((p) => p && !p.startsWith(`${key}=`));
   if (val != null) params.push(`${key}=${val}`);
-  history.replaceState(history.state, '', `${location.pathname}${location.search}#${params.join('&')}`);
+  return `${location.pathname}${location.search}#${params.join('&')}`;
+}
+function idInHash() {
+  const raw = new URLSearchParams(location.hash.slice(1)).get('f');
+  const id = raw && /^d\d+$/.test(raw) ? raw : Number(raw);
+  return byId.has(id) || devById.has(id) ? id : null;
 }
 
 // Camera moves: each tap moves only as much as it needs to, at one steady speed.
@@ -833,6 +964,7 @@ function nearestPointOn(coords, p) {
 // opts.whole: frame the entire feature (the "Zoom to" button). Otherwise, if framing it would pull the
 // camera far out, ease out at most ~1 zoom level and centre on the part of the feature nearest the view.
 function fitFeature(f, opts = {}) {
+  if (typeof stopCap3dRide === 'function') stopCap3dRide();
   const { whole, ...rest } = opts;
   const pitch = state.terrain ? 45 : 0;
   if (f.geometry.type === 'Point') {
@@ -851,130 +983,161 @@ function fitFeature(f, opts = {}) {
     map.easeTo({ center: nearestPointOn(coords.length > 1 ? coords : [coords[0], coords[0]], [c.lng, c.lat]), zoom: cur - 1, pitch, padding: pad(), ...MOVE, ...rest });
     return;
   }
-  if (cam) map.fitBounds(bounds, { padding: pad(), maxZoom: 13.5, pitch, ...MOVE, ...rest });
+  // The middle of the route goes to the middle of the free part of the map. (fitBounds works that out for a flat map,
+  // and on a phone the tilt then pushed the lower end of a route under the page.)
+  if (cam) map.easeTo({ center: new maplibregl.LngLatBounds(bounds).getCenter(), zoom: cam.zoom, bearing: cam.bearing, pitch, padding: pad(), ...MOVE, ...rest });
 }
 
 const saveView = () => ({ center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() });
-function select(id, { move = true } = {}) {
+
+// ---------------------------------------------------------------------------
+// Where you are. One entry in the browser's history per step: { d: depth, page, sel: open item, ov: overlay }.
+// show() draws exactly what an entry says, so Back (button, browser or phone), reloads and links all agree.
+// ---------------------------------------------------------------------------
+const views = []; // the camera and scroll position left behind at each depth
+const here = () => (history.state?.app ? history.state : { app: true, d: 0, page: null, sel: null, ov: null });
+const exists = (id) => id != null && (byId?.has(id) || devById.has(id) || hazById.has(id));
+
+function go(next, { move = true, replace = false } = {}) {
+  const cur = here();
+  const to = { app: true, page: null, sel: null, ov: null, ...next };
   if (tour) endTour();
-  if (move && state.selected == null && !closeSelection.saved) closeSelection.saved = saveView();
-  if (typeof id === 'string' && hazById.has(id)) return selectHaz(id, { move });
-  if (typeof id === 'string' && devById.has(id)) return selectDev(id, { move });
-  const f = byId.get(id);
-  if (!f) return;
+  if (cur.page === to.page && cur.sel === to.sel && cur.ov === to.ov) replace = true;
+  if (cur.ov && !to.ov) replace = true; // chosen from search or layers: it takes their place
+  else views[cur.d] = { cam: saveView(), scroll: $('#panelBody').scrollTop };
+  to.d = replace ? cur.d : cur.d + 1;
+  const f = to.sel != null && !hazById.has(to.sel) ? to.sel : null;
+  history[replace ? 'replaceState' : 'pushState'](to, '', hashWith('f', f));
+  show(to, { move });
+}
+function back() {
+  if (here().d > 0) history.back();
+  else go({}, { replace: true });
+}
+// An item: a route, a place, a development site, a storm or an earthquake.
+function select(id, { move = true } = {}) {
+  if (!exists(id)) return;
+  const p = (byId.get(id) ?? devById.get(id) ?? hazById.get(id)).properties;
+  // Something outside the open department would sit in its shade.
+  const page = state.page?.startsWith('dept:') && p.dept !== state.page.slice(5) ? null : state.page;
+  go({ page, sel: id }, { move });
+}
+const openPage = (name, opts) => go({ page: name }, opts);
+const goHome = () => {
+  state.mapOnly = false;
+  go({});
+};
+const goDept = (name) => openPage(`dept:${name}`);
+
+window.addEventListener('popstate', () => {
+  // A link typed or pasted into this tab has no entry of ours yet.
+  if (!history.state?.app) history.replaceState({ app: true, d: 0, page: null, sel: idInHash(), ov: null }, '', location.href);
+  const st = here();
+  const linked = st.d === 0 && !views[0];
+  // The old address carries an old camera; keep the current one so the map glides back instead of jumping.
+  const c = map.getCenter();
+  setHashParam('v', [map.getZoom().toFixed(2), c.lat.toFixed(5), c.lng.toFixed(5), map.getBearing().toFixed(1), map.getPitch().toFixed(0)].join('/'));
+  if (tour) endTour();
+  const same = st.page === state.page && st.sel === state.selected;
+  show(st, { move: linked });
+  const v = views[st.d];
+  if (!v || same) return;
+  setTimeout(() => {
+    map.flyTo({ ...MOVE, ...v.cam });
+    $('#panelBody').scrollTop = v.scroll;
+  }, 0);
+});
+
+function show(st, { move = true } = {}) {
   stopFly();
-  clearDevSelection();
-  // A city or town picked anywhere (map, search) opens its department, so the panel always reads
-  // departments → cities → details. The view to return to is the one from before this tap.
-  if (!PHONE.matches && !state.page && ['city', 'town', 'station'].includes(f.properties.category) && f.properties.dept && state.dept !== f.properties.dept) {
-    const back = closeSelection.saved ?? saveView();
-    if (state.tab !== 'plan') setTab('plan');
-    setDept(f.properties.dept, { move: false });
-    setDept.saved = back;
-    closeSelection.saved = back;
+  if (!$('#cap3dBar').hidden) closeCap3d();
+  orbit3D.stop?.();
+  returnPhoto();
+  const pageChanged = st.page !== state.page;
+  const selChanged = st.sel !== state.selected;
+  if (selChanged || pageChanged) state.collapsed && setCollapsed(false);
+  if (selChanged) clearItem();
+  if (pageChanged) renderPage(st.page, { move: move && st.sel == null });
+  else if (move && st.sel == null && st.page && !st.ov) renderPage(st.page, { move: true });
+  if (st.sel != null && exists(st.sel)) openItem(st.sel, { move, fresh: selChanged });
+  else if (selChanged) PAGES[(st.page ?? '').split(':')[0]]?.mark?.(st.page.slice(st.page.indexOf(':') + 1));
+  setOverlay(st.ov ?? null);
+  layout();
+  if (!st.page && st.sel == null) {
+    renderHome();
+    if (move && !st.ov && (pageChanged || selChanged || !state.mapOnly)) homeView();
   }
+  if ((pageChanged || selChanged) && !st.ov) {
+    $('#panelBody').scrollTop = 0;
+    if (PHONE.matches) setSheet(st.sel != null || !st.page || /^(trip|dev|dept|coll)/.test(st.page) ? 'half' : 'full');
+  }
+  applyDevFilters();
+}
+function homeView(duration = MOVE.duration) {
+  const cam = safeCam(HAITI_BOUNDS, { padding: homePad() });
+  clearPadding();
+  if (cam) map.easeTo({ center: cam.center, zoom: cam.zoom, pitch: 0, bearing: 0, padding: NO_PAD, duration, essential: true });
+}
+
+// Which parts are on screen, and which section is lit in the bar.
+function layout() {
+  const item = state.selected != null, page = state.page;
+  document.body.dataset.view = item || page ? 'page' : 'home';
+  document.body.classList.toggle('map-only', state.mapOnly);
+  $('#home').hidden = item || !!page;
+  $('#detail').hidden = !item;
+  $('#page').hidden = item || !page || page === 'dev';
+  $('#devHome').hidden = item || page !== 'dev';
+  const on = sectionOf();
+  document.querySelectorAll('#sections [data-nav]').forEach((b) => (b.dataset.nav === on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+}
+function sectionOf() {
+  const pg = state.page;
+  if (pg) {
+    if (/^dept:|^places|^coll:(g-|stations)/.test(pg)) return 'places';
+    if (/^coll:/.test(pg)) return 'routes';
+    return pg;
+  }
+  if (state.selected == null) return null;
+  const f = byId.get(state.selected);
+  return f ? (f.geometry.type === 'LineString' ? 'routes' : 'places') : devById.has(state.selected) ? 'dev' : null;
+}
+
+function openItem(id, { move = true, fresh = true } = {}) {
   state.selected = id;
+  const f = byId.get(id) ?? devById.get(id) ?? hazById.get(id);
+  if (hazById.has(id)) markHaz(f);
+  else if (devById.has(id)) markDev(f);
+  else markPlan(f);
+  if (fresh) $('#detail').scrollTop = 0;
+  if (!move) return;
+  const isPt = f.geometry.type === 'Point';
+  requestAnimationFrame(() => {
+    if (hazById.has(id)) fitFeature(f, isPt ? { zoom: Math.max(map.getZoom(), 8.5) } : { whole: true });
+    else if (devById.has(id)) fitFeature(f, isPt ? { zoom: Math.max(map.getZoom(), 11) } : {});
+    else fitFeature(f, { whole: !isPt });
+  });
+}
+function markPlan(f) {
+  const id = f.properties.id;
   const isPt = f.geometry.type === 'Point';
   for (const l of ['sel-glow', 'sel-line', 'sel-dash']) map.setFilter(l, isPt ? ['==', ['get', 'id'], -1] : ['all', ['==', ['get', 'id'], id], ['!=', ['geometry-type'], 'Point']]);
   map.setFilter('sel-point', isPt ? ['==', ['get', 'id'], id] : ['==', ['get', 'id'], -1]);
-  setHashParam('f', id);
-  // A hidden category or an unrevealed local feature should still be visible once chosen.
-  if (state.hidden.has(f.properties.category)) {
-    state.hidden.delete(f.properties.category);
-    applyFilters();
-    renderLayers();
-  }
-  if (state.collapsed) setCollapsed(false);
-  $('#search').value = '';
-  $('#results').hidden = true;
+  // A hidden category should still be visible once chosen.
+  if (state.hidden.delete(f.properties.category)) renderLayers();
+  setDim(isPt ? null : [id]);
   renderDetail(f);
-  setTab(state.tab);
-  placeDetail();
-  if (PHONE.matches && $('#panel').dataset.state === 'peek') setSheet('half');
-  openedPage();
-  if (move) requestAnimationFrame(() => fitFeature(f));
 }
-
-// A selected item is its own "page": on phones its details replace the panel's home view, and the
-// browser/phone Back button closes it and returns home. One history entry per visit, however many
-// items are opened in a row.
-function openedPage() {
-  // Picked from search: close the keyboard and step the sheet down so the map shows the item.
-  if (PHONE.matches && document.activeElement === $('#search')) {
-    $('#search').blur();
-    setSheet('half');
-  }
-  if (!history.state?.sel) history.pushState({ ...(history.state ?? {}), sel: true }, '', location.href);
-  hideHintIfShown();
-  syncPage();
-  $('#panelBody').scrollTop = 0;
-}
-function setFocus() {
-  const page = !!state.page && !$('#page').hidden;
-  const focus = PHONE.matches && ((state.selected != null && !$('#detail').hidden) || page);
-  $('#panel').classList.toggle('focus', focus);
-  // Phones: an open department is a screen of its own (Back, departments, its cities, its card).
-  $('#panel').classList.toggle('deptmode', PHONE.matches && !focus && !!state.dept && state.tab === 'plan' && $('#results').hidden);
-}
-// Back steps are driven by what the new history entry says should be open.
-window.addEventListener('popstate', () => {
-  const hs = history.state ?? {};
-  if (!hs.sel && state.selected != null) closeSelection({ fromBack: true });
-  if ((hs.page ?? null) !== state.page) renderPage(hs.page ?? null);
-  if (!hs.dept && state.dept) setDept(null, { fromBack: true });
-  if (closeDept.pending) {
-    if (hs.dept || hs.sel) return history.back();
-    closeDept.pending = false;
-  }
-  if (leaveToHome.fn) {
-    if (hs.sel || hs.page) return history.back();
-    const fn = leaveToHome.fn;
-    leaveToHome.fn = null;
-    fn();
-  }
-});
-
-// Closing (✕, Back, Escape, tapping empty map) returns the camera to where it was before the first selection.
-function closeSelection({ fromBack = false } = {}) {
-  // Let the history step do the closing, so Back and ✕ always agree.
-  if (!fromBack && history.state?.sel) return history.back();
-  const v = closeSelection.saved;
-  closeSelection.saved = null;
-  clearSelection();
-  if (v) map.flyTo({ ...MOVE, ...v });
-}
-
-function clearSelection() {
+// Take an item's marks off the map.
+function clearItem() {
   state.selected = null;
   if (!state.page) setToday(null);
   clearDevSelection();
   for (const l of ['sel-glow', 'sel-line', 'sel-dash', 'sel-point']) map.getLayer(l) && map.setFilter(l, ['==', ['get', 'id'], -1]);
-  setHashParam('f', null);
-  $('#detail').hidden = true;
   $('#detail').innerHTML = '';
   if (profileMarker) profileMarker.remove();
   showSec(null);
-  placeDetail();
-}
-
-// With a department open, the panel reads top to bottom: departments → its cities → details.
-// A selected place in that department shows its details in place of the department card.
-function placeDetail() {
-  const det = $('#detail');
-  const inDept = !PHONE.matches && !state.page && state.dept && state.tab === 'plan' && !det.hidden;
-  if (inDept && det.parentElement !== $('#deptSlot')) $('#deptSlot').appendChild(det);
-  if (!inDept && det.parentElement !== $('#panelBody')) $('#panelBody').insertBefore(det, $('#home'));
-  $('#deptCard').hidden = !!inDept;
-  $('#stats').hidden = !!state.dept;
-  // The three main actions sit under an open department (after its cities and card), else under the stats.
-  const acts = document.querySelector('.home-actions');
-  const anchor = state.dept ? $('#deptCard') : $('#deptBlock');
-  if (acts.previousElementSibling !== anchor) anchor.after(acts);
-  acts.classList.toggle('in-dept', !!state.dept);
-  $('#home').classList.toggle('in-dept', !!state.dept);
-  document.querySelectorAll('#deptCities .chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.id) === state.selected));
-  if (inDept) $('#depts').scrollIntoView({ block: 'start', behavior: 'smooth' });
-  syncPage();
+  setDim(null);
 }
 
 function connections(f) {
@@ -1004,19 +1167,35 @@ const itemId = (v) => (/^d\d+$/.test(v) ? v : Number(v));
 function itemHTML(f, right) {
   if (devById.has(f.properties.id)) return devItemHTML(f);
   const p = f.properties;
-  const sub = [displaySub(p), p.dept].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || catOne(p.category);
-  return `<li><button class="item" data-id="${p.id}" style="--c:${CATS[p.category].color}">
-      <span class="ico-c">${ico(CAT_ICON[p.category])}</span>
-      <span class="t"><b>${esc(displayName(p))}</b><small>${esc(sub)}</small></span>
-      <span class="k">${right ?? (p.km ? fmtKm(p.km) : '')}${right == null && f.geometry.type === 'LineString' && engKind(p) ? `<small class="cost-k">≈ ${fmtMoney(routeMid(f))}</small>` : ''}</span></button></li>`;
+  const rail = lines.isRail(f);
+  const n = lines.title(f);
+  const sub = rail ? n.sub || t('route.rail') : [displaySub(p), p.dept].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || catOne(p.category);
+  return `<li><button class="item" data-id="${p.id}" style="--c:${colorOf(p)}">
+      ${rail ? lines.no(p.id) : `<span class="ico-c">${ico(CAT_ICON[p.category])}</span>`}
+      <span class="t"><b>${esc(n.text)}</b><small>${esc(sub)}</small></span>
+      <span class="k">${right ?? (p.km ? fmtKm(p.km) : '')}${right == null && f.geometry.type === 'LineString' && engKind(p) ? `<small>≈ ${fmtMoney(routeMid(f))}</small>` : ''}</span></button></li>`;
 }
+
+// The row on top of every item page: Back, share, close.
+const headTop = (name) => `<div class="head-top">${backBtn()}<span class="grow"></span>
+    <button class="round-btn" data-share="${esc(name)}" aria-label="${t('btn.share')}" title="${t('btn.share')}">${ICONS.share}</button>
+    <button class="round-btn" data-close aria-label="${t('tour.close')}" title="${t('tour.close')}">${ICONS.close}</button></div>`;
+const gmapsLink = (f) => {
+  const g = f.geometry, b = f._bbox;
+  if (g.type === 'Point') return `https://www.google.com/maps/search/?api=1&query=${g.coordinates[1]},${g.coordinates[0]}`;
+  if (g.type === 'LineString') return `https://www.google.com/maps/dir/?api=1&origin=${g.coordinates[0][1]},${g.coordinates[0][0]}&destination=${g.coordinates.at(-1)[1]},${g.coordinates.at(-1)[0]}`;
+  return `https://www.google.com/maps/search/?api=1&query=${(b[1] + b[3]) / 2},${(b[0] + b[2]) / 2}`;
+};
 
 function renderDetail(f) {
   const p = f.properties;
-  const cat = CATS[p.category];
   const g = f.geometry;
   const isLineF = g.type === 'LineString';
+  const rail = lines.isRail(f);
   const token = ++selectToken;
+  // On a route's page everything drawn of the route is in its colour (--r); buttons stay red.
+  $('#detail').style.setProperty('--r', rail ? routeColor(p.id) : '');
+  const name = rail ? `${t('route.n', { n: p.id })} · ${lines.title(f).text}` : displayName(p);
   // Each fact may do something when tapped: explain itself (info), open something (nav) or copy.
   const facts = [];
   if (g.type === 'Point') facts.push([`${g.coordinates[1].toFixed(4)}, ${g.coordinates[0].toFixed(4)}`, t('fact.latlon'), 'copy', 'pin']);
@@ -1024,63 +1203,112 @@ function renderDetail(f) {
   if (p.mode) facts.push([modeText(p), t('fact.mode'), engKind(p) ? 'mode' : null, CAT_ICON[p.category] ?? 'road']);
   facts.push([p.dept ?? t('fact.crossBorder'), t('fact.dept'), p.dept ? 'dept' : null, 'mapf']);
   const badges = [`<button class="badge tap info" data-act="tier">${t(p.tier === 'local' ? 'badge.local' : 'badge.national')}</button>`];
-  if (p.tunnel) badges.push(`<button class="badge tunnel tap info" data-act="tunnel">${t('badge.tunnel')} · ${esc(tunnelName(p.tunnel))}</button>`);
-  if (p.mode === RAIL_MODE) badges.push(`<button class="badge rail tap info" data-act="rail">${t('badge.rail')}</button>`);
+  if (p.tunnel) badges.push(`<button class="badge tap info" data-act="tunnel">${t('badge.tunnel')} · ${esc(tunnelName(p.tunnel))}</button>`);
+  if (rail) badges.push(`<button class="badge tap info" data-act="rail">${t('badge.rail')}</button>`);
   if (p.about) badges.push(`<span class="badge proposed">${t(`about.${p.about}.badge`)}</span>`);
-  const gm = g.type === 'Point'
-    ? `https://www.google.com/maps/search/?api=1&query=${g.coordinates[1]},${g.coordinates[0]}`
-    : isLineF
-      ? `https://www.google.com/maps/dir/?api=1&origin=${g.coordinates[0][1]},${g.coordinates[0][0]}&destination=${g.coordinates.at(-1)[1]},${g.coordinates.at(-1)[0]}`
-      : `https://www.google.com/maps/search/?api=1&query=${(f._bbox[1] + f._bbox[3]) / 2},${(f._bbox[0] + f._bbox[2]) / 2}`;
   const conns = connections(f);
   const place = stats?.places[p.id] && ['city', 'town', 'station'].includes(p.category);
+  const profile = isLineF && !['border', 'ferry'].includes(p.category);
   const el = $('#detail');
-  el.innerHTML = `
-    <div class="detail-top">${backBtn()}<span class="pill" style="--c:${cat.color}">${ico(CAT_ICON[p.category])}${esc(catOne(p.category))}</span></div>
-    <h2>${esc(displayName(p))}</h2>
-    ${displaySub(p) ? `<p class="sub">${esc(displaySub(p))}</p>` : ''}
-    <div class="badges">${badges.join('')}</div>
+  const actions = `<div class="actions">
+      ${['city', 'town'].includes(p.category) ? `<button class="btn primary" id="btnTrip">${ICONS.route} ${t('btn.tripFrom')}</button>` : ''}
+      ${isLineF && p.km > 2 ? `<button class="btn primary" id="btnFly">${ICONS.play} ${t(rail ? 'route.ride' : 'btn.fly')}</button>` : ''}
+      ${isLineF && ROAD_CATS.includes(p.category) && routeEnds(f) ? `<button class="btn" id="btnTripRoute">${ICONS.route} ${t('btn.trip')}</button>` : ''}
+      <button class="btn" id="btnZoom">${ICONS.zoom} ${t(rail ? 'route.whole' : 'btn.zoom')}</button>
+      ${hasView(p) ? `<button class="btn" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
+      <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t(isLineF ? 'btn.today' : 'btn.gmaps')}</a>
+    </div>`;
+  const about = `<div class="badges">${badges.join('')}</div>
     ${p.about ? `<p class="note">${t(`about.${p.about}`)}</p>` : ''}
     ${place ? glanceHTML(f, conns) : ''}
-    ${p.derived ? `<p class="note">${t(`note.${p.category}`)}${p.serves ? `<br><b>${t('note.serves')}</b> ${esc(p.serves)}` : ''}</p>` : ''}
-    <div class="facts" ${place ? 'hidden' : ''}>${facts.slice(0, 3).map(([v, k, act, icon]) => factHTML(v, k, act, '', icon)).join('')}</div>
-    <div class="actions">
-      ${['city', 'town'].includes(p.category) ? `<button class="btn primary" id="btnTrip">${ICONS.route} ${t('btn.tripFrom')}</button>` : ''}
-      ${isLineF && ROAD_CATS.includes(p.category) && routeEnds(f) ? `<button class="btn" id="btnTripRoute">${ICONS.route} ${t('btn.trip')}</button>` : ''}
-      ${isLineF && p.km > 2 ? `<button class="btn primary" id="btnFly">${ICONS.fly} ${t('btn.fly')}</button>` : ''}
-    </div>
-    <div class="actions small">
-      <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
-      ${hasView(p) ? `<button class="btn" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
-      <a class="btn" href="${gm}" target="_blank" rel="noopener">${ICONS.map} ${t(isLineF ? 'btn.today' : 'btn.gmaps')}</a>
-      <button class="btn" id="btnShareF">${ICONS.share} ${t('btn.share')}</button>
-    </div>
-    ${whyHTML(f)}
-    ${isLineF && p.category === 'ferry' ? engineeringHTML(f, null, null) : ''}
-    ${isLineF && !['border', 'ferry'].includes(p.category) ? `<div class="profile" id="profile"><div class="profile-head"><h3>${t('prof.title')}</h3><span>${esc(fmtKm(p.km))}</span></div><div class="loading">${t('prof.measuring')}</div></div>` : ''}
-    ${conns.length ? `<p class="sub-head">${t(g.type === 'Point' ? 'list.within3' : 'list.connects')}</p>${listMore(conns)}` : ''}
-  `;
-  el.hidden = false;
-  el.querySelector('#detailClose').onclick = closeSelection;
+    ${p.derived ? `<p class="note">${t(`note.${p.category}`)}</p>` : ''}
+    <div class="facts" ${place ? 'hidden' : ''}>${facts.slice(0, 3).map(([v, k, act, icon]) => factHTML(v, k, act, '', icon)).join('')}</div>`;
+  const profileBox = profile ? `<section class="block profile" id="profile"><div class="block-head"><h3>${t('prof.title')}</h3></div><div class="loading">${t('prof.measuring')}</div></section>` : '';
+  const more = conns.length ? `<section class="block"><h3 id="conns">${t(g.type === 'Point' ? 'list.within3' : 'list.connects')}</h3>${listMore(conns)}</section>` : '';
+  el.innerHTML = rail
+    ? `${signHTML(f, name)}
+      ${actions}
+      ${p.id === 41 ? `<div class="cap3d-card"><b>${t('route.bridge3d')}</b><div class="actions">
+        <button class="btn primary" data-cap3d="ride">${ico('train')} ${t('cap3d.ride')}</button>
+        <button class="btn" data-cap3d="viaduct">${ico('bridge')} ${t('cap3d.bridge')}</button></div></div>` : ''}
+      ${whyHTML(f)}
+      ${lines.diagram(f)}
+      ${profileBox}
+      <section class="block" id="aboutRoute"><h3>${t('route.about')}</h3>${about}</section>
+      ${more}`
+    : `${isLineF
+      ? `<header class="sign plain" style="--sign:${CATS[p.category].color}">${headTop(name)}<h2>${esc(displayName(p))}</h2><p class="sign-sub">${ico(CAT_ICON[p.category])}${esc([catOne(p.category), displaySub(p)].filter(Boolean).join(' · '))}</p></header>`
+      : `<header class="place-head">${headTop(name)}<h2>${esc(displayName(p))}</h2><p class="sub">${ico(CAT_ICON[p.category])}${esc([catOne(p.category), displaySub(p)].filter(Boolean).join(' · '))}</p></header>`}
+      ${actions}
+      ${about}
+      ${servedHTML(f)}
+      ${p.category === 'ferry' ? engineeringHTML(f, null, null) : ''}
+      ${profileBox}
+      ${more}`;
   el.querySelector('#btnZoom').onclick = () => (showMap(), fitFeature(f, { whole: true }));
-  el.querySelector('#btnShareF').onclick = () => share(displayName(p));
   el.querySelector('#btnFly')?.addEventListener('click', () => flyAlong(f));
   el.querySelector('#btnWhyToday')?.addEventListener('click', () => showTodayRoad(f));
-  el.querySelector('#btnTripRoute')?.addEventListener('click', () => openPage('trip'));
-  el.querySelector('#btn3dView')?.addEventListener('click', () => orbit3D(f));
-  el.querySelector('#btnTrip')?.addEventListener('click', () => {
-    state.trip.from = canonicalPlace(p.id);
+  el.querySelector('#btnTripRoute')?.addEventListener('click', () => {
+    [state.trip.from, state.trip.to] = routeEnds(f);
     openPage('trip');
   });
+  el.querySelector('#btn3dView')?.addEventListener('click', () => orbit3D(f));
+  el.querySelectorAll('[data-cap3d]').forEach((b) => (b.onclick = () => openCap3d(b.dataset.cap3d)));
+  el.querySelector('#btnTrip')?.addEventListener('click', () => {
+    state.trip.from = canonicalPlace(p.id);
+    if (state.trip.to === state.trip.from) state.trip.to = null;
+    openPage('trip');
+  });
+  if (rail) wireStops(el, f);
   wireActs(el, f);
-  el.querySelectorAll('.item').forEach((b) => (b.onclick = () => select(itemId(b.dataset.id))));
   el.querySelectorAll('.planned .chip').forEach((b) => (b.onclick = () => select(b.dataset.id)));
-  if (isLineF && !['border', 'ferry'].includes(p.category)) renderProfile(f, token);
+  if (profile) renderProfile(f, token);
+}
+// The route sign: its number, its two ends, its length.
+function signHTML(f, name) {
+  const L = lines.line(f), n = lines.title(f), h = lines.times(f);
+  const [a, b] = [L.stops[0].name, L.stops.at(-1).name];
+  return `<header class="sign" style="--r:${routeColor(f.properties.id)}">${headTop(name)}
+    <div class="sign-main"><span class="sign-no" aria-label="${esc(t('route.n', { n: f.properties.id }))}">${f.properties.id}</span>
+      ${n.a ? `<h2 class="sign-ends"><span>${esc(a)}</span><span>${esc(b)}</span></h2>` : `<h2>${esc(n.text)}</h2>`}</div>
+    <p class="sign-sub"><b>${fmtMin(h.train)}</b> ${ico('train')} <span>${fmtKm(f.properties.km)}</span>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}${n.a ? '' : `<span>${esc(a)} – ${esc(b)}</span>`}</p></header>`;
+}
+// The numbered routes that stop at a place, as rows of the departures board.
+function servedHTML(f) {
+  const p = f.properties;
+  if (!['city', 'town', 'station'].includes(p.category)) return '';
+  const ids = lines.linksAt(placeKey(p.category === 'station' ? p.city : p.name)).filter((id) => p.category !== 'station' || (p.serves ?? '').split(' · ').includes(byId.get(id).properties.name));
+  return ids.length ? `<section class="block"><h3>${t('nav.routes')}</h3>${lines.board(ids.map((id) => byId.get(id)))}</section>` : '';
+}
+// Tapping a stop takes the map there; the page stays open on the route.
+function wireStops(el, f) {
+  const L = lines.line(f);
+  el.querySelectorAll('[data-stop]').forEach((b) => (b.onclick = () => {
+    const s = L.stops[b.dataset.stop], li = b.closest('.stop');
+    const open = li.classList.contains('here');
+    el.querySelectorAll('.stop.here').forEach((x) => {
+      x.classList.remove('here');
+      x.querySelector('.s-open').hidden = true;
+    });
+    if (open) return;
+    li.classList.add('here');
+    const id = s.place ?? s.station;
+    if (id != null) {
+      const more = li.querySelector('.s-open');
+      more.innerHTML = `<button class="text-btn" data-item="${id}">${esc(t('stops.open', { name: s.name }))}</button>`;
+      more.hidden = false;
+    }
+    stopFly();
+    map.flyTo({ center: s.pt, zoom: 12.3, pitch: state.terrain ? 45 : 0, padding: pad(), ...MOVE, duration: 1600 });
+  }));
+  el.querySelectorAll('[data-river]').forEach((b) => (b.onclick = () => select(Number(b.dataset.river))));
+  el.querySelector('[data-bridge3d]')?.addEventListener('click', () => openCap3d('viaduct'));
 }
 
 // ---------------------------------------------------------------------------
 // Elevation profile (decodes Terrarium tiles directly so it works at any zoom)
 // ---------------------------------------------------------------------------
+let design41 = null;
 const tileCache = new Map();
 function demTile(z, x, y) {
   const key = `${z}/${x}/${y}`;
@@ -1143,7 +1371,7 @@ async function renderProfile(f, token) {
     box.querySelector('.loading').textContent = t('prof.unavailable');
     return;
   }
-  const color = CATS[f.properties.category].color;
+  const color = colorOf(f.properties);
   const elev = s.map((v) => Math.max(0, v.e));
   const sm = elev.map((_, i) => (elev[Math.max(0, i - 1)] + elev[i] + elev[Math.min(elev.length - 1, i + 1)]) / 3);
   const maxE = Math.max(...sm);
@@ -1168,16 +1396,16 @@ async function renderProfile(f, token) {
   const line = sm.map((e, i) => `${i ? 'L' : 'M'}${X(s[i].d).toFixed(1)},${Y(e).toFixed(1)}`).join('');
   const peakI = sm.indexOf(maxE);
   box.innerHTML = `
-    <div class="profile-head"><h3>${t('prof.title')}</h3><span>${esc(fmtKm(total))}${water ? ` · ${t('prof.water')}` : ''}</span></div>
+    <div class="block-head"><h3>${t('prof.title')}</h3><span>${esc(fmtKm(total))}${water ? ` · ${t('prof.water')}` : ''}</span></div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" id="profSvg" role="img" aria-label="${t('prof.title')}, ${t('prof.highest')} ${fmtM(maxE)}">
-      <defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".55"/><stop offset="1" stop-color="${color}" stop-opacity=".04"/></linearGradient></defs>
-      <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="rgba(255,255,255,.12)" stroke-width="1"/>
+      <defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity=".04"/></linearGradient></defs>
+      <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#D9DEE3" stroke-width="1"/>
       <path d="${line}L${W},${Y(0)}L0,${Y(0)}Z" fill="url(#pg)"/>
       <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
-      <circle cx="${X(s[peakI].d)}" cy="${Y(maxE)}" r="2.8" fill="#fff"/>
-      <line id="profCursor" x1="0" x2="0" y1="${top}" y2="${Y(0)}" stroke="#fff" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/>
-      <text x="2" y="${H - 4}" fill="#6b7584" font-size="9">${t('prof.start')}</text>
-      <text x="${W - 2}" y="${H - 4}" fill="#6b7584" font-size="9" text-anchor="end">${t('prof.end')}</text>
+      <circle cx="${X(s[peakI].d)}" cy="${Y(maxE)}" r="2.8" fill="#14171C"/>
+      <line id="profCursor" x1="0" x2="0" y1="${top}" y2="${Y(0)}" stroke="#14171C" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/>
+      <text x="2" y="${H - 4}" fill="#5B636E" font-size="9">${t('prof.start')}</text>
+      <text x="${W - 2}" y="${H - 4}" fill="#5B636E" font-size="9" text-anchor="end">${t('prof.end')}</text>
     </svg>
     <div class="profile-stats">
       <span>${t('prof.highest')} <b>${fmtM(maxE)}</b></span>
@@ -1187,7 +1415,11 @@ async function renderProfile(f, token) {
     <p class="note" style="margin:8px 0 0">${f.properties.tunnel ? t('prof.noteTunnel', { tunnel: esc(t('tunnel.phrase', { name: tunnelName(f.properties.tunnel) })) }) : t('prof.note')}</p>
     <div class="profile-stats" id="profRead" style="margin-top:4px;min-height:16px"><span>${minE < 5 ? t('prof.nearSea') : t('prof.lowest', { m: fmtM(minE) })} · ${t('prof.descent', { m: fmtM(descent) })}</span></div>`;
 
+  // Route 41's mountain stretch has a designed line: its bridges and tunnels come from the design, not the estimate.
+  if (f.properties.id === 41) design41 ??= await getJSON('data/route41-design.json').catch(() => null);
+  if (token !== selectToken) return;
   box.insertAdjacentHTML('afterend', engineeringHTML(f, s, sm));
+  if (lines.isRail(f)) lines.addStructures(f, $('#detail'));
 
   // Scrub the profile to see where you are on the map.
   const svg = box.querySelector('#profSvg');
@@ -1203,7 +1435,7 @@ async function renderProfile(f, token) {
     read.innerHTML = `<span>${t('prof.read', { km: `<b>${fmtKm(s[i].d)}</b>`, m: `<b>${fmtM(sm[i])}</b>` })}</span>`;
     if (!profileMarker) {
       const dot = document.createElement('div');
-      dot.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #0d1117;box-shadow:0 0 0 2px rgba(255,255,255,.5)';
+      dot.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid #14171C;box-shadow:0 0 0 2px #fff';
       profileMarker = new maplibregl.Marker({ element: dot });
     }
     profileMarker.setLngLat(s[i].p).addTo(map);
@@ -1230,16 +1462,22 @@ async function renderProfile(f, token) {
 let flying = false;
 let flyRaf = 0;
 function stopFly() {
+  if (typeof stopCap3dRide === 'function') stopCap3dRide();
   if (!flying) return;
   flying = false;
   cancelAnimationFrame(flyRaf);
   tunnelOverlay(false);
   map.off('moveend', flyStart);
   $('#flyBar').hidden = true;
+  document.body.classList.remove('riding');
+  lines?.follow(null, null);
+  returnPhoto();
 }
 let flyStart = () => {};
-function flyAlong(f) {
+function flyAlong(route) {
   stopFly();
+  const f = lines.track(route);
+  const L = lines.isRail(route) ? lines.line(route) : null;
   const coords = f.geometry.coordinates;
   const cum = f._cum;
   const total = cum.at(-1);
@@ -1255,9 +1493,32 @@ function flyAlong(f) {
   let brg = bearing(coords[0], along(coords, cum, look));
   flying = true;
   if (!state.terrain) toggleTerrain();
-  $('#flyLabel').textContent = t('fly.label', { name: displayName(f.properties) });
+  // The display on board: what comes next, and how far along the line we are.
+  $('#rideNo').hidden = !L;
+  $('#rideNo').textContent = f.properties.id ?? '';
+  $('#flyBar').style.setProperty('--r', L ? routeColor(f.properties.id) : '');
+  $('#flyBar').style.setProperty('--r-sat', L ? routeColor(f.properties.id, true) : '');
+  $('#flyLabel').textContent = displayName(f.properties);
+  $('#rideSub').textContent = '';
+  $('#rideTrack').innerHTML = `<i class="done"></i>${(L?.stops ?? [{ d: 0 }, { d: total }]).map((s) => `<i class="tick" style="left:${((s.d / total) * 100).toFixed(1)}%"></i>`).join('')}<i class="dot"></i>`;
   $('#flyBar').hidden = false;
-  if (PHONE.matches) setSheet('peek');
+  document.body.classList.add('riding');
+  lendPhoto();
+  let shown = -1, lastBoard = 0;
+  const board = (d, ts) => {
+    if (ts - lastBoard < 120) return;
+    lastBoard = ts;
+    $('#rideTrack .done').style.width = $('#rideTrack .dot').style.left = `${((d / total) * 100).toFixed(2)}%`;
+    if (!L) return;
+    const at = lines.follow(route, d);
+    const k = Math.min(L.stops.length - 1, L.stops.findIndex((s) => s.d > d));
+    const next = L.stops[k < 0 ? L.stops.length - 1 : k];
+    $('#rideSub').textContent = t('ride.in', { time: fmtMin(((next.d - d) / total) * (f.properties.km / ENG.rail.train)) });
+    if (k === shown) return;
+    shown = k;
+    $('#flyLabel').textContent = t(next === L.stops.at(-1) ? 'ride.last' : 'ride.next', { name: next.name });
+    if (at && !PHONE.matches) $('#panelBody').scrollTo({ top: $('#stops').offsetTop + at.y - 220, behavior: 'smooth' });
+  };
   let t0 = null;
   const step = (ts) => {
     if (!flying) return;
@@ -1269,19 +1530,20 @@ function flyAlong(f) {
     const diff = ((target - brg + 540) % 360) - 180;
     brg = (brg + diff * 0.05 + 360) % 360;
     map.jumpTo({ center: p, bearing: brg, pitch: 72, zoom });
+    board(d, ts);
     const inT = tunnels.find(([a, b]) => d >= a && d <= b);
     tunnelOverlay(!!inT, inT ? tunnelText(inT[1] - inT[0]) : null);
     if (t < 1) flyRaf = requestAnimationFrame(step);
     else {
       stopFly();
-      fitFeature(f, { duration: 2000, whole: true });
+      fitFeature(route, { duration: 2000, whole: true });
     }
   };
   flyStart = () => {
     if (flying) flyRaf = requestAnimationFrame(step);
   };
   map.once('moveend', flyStart);
-  map.easeTo({ center: coords[0], zoom, pitch: 72, bearing: brg, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 1800, essential: true });
+  map.easeTo({ center: coords[0], zoom, pitch: 72, bearing: brg, padding: { top: 0, bottom: 0, left: leftCover(), right: 0 }, duration: 1800, essential: true });
 }
 $('#flyStop').onclick = stopFly;
 
@@ -1297,66 +1559,82 @@ function catTotals(features) {
   return t;
 }
 
+
 function buildPanel() {
-  renderStats();
+  $('#devKeepIco').innerHTML = ico('leaf');
   renderLayers();
+  renderDevPanel();
+  renderHazards();
+  syncLayersPanel();
 
-  const names = depts.features.map((f) => f.properties.name).sort((a, b) => a.localeCompare(b));
-  $('#depts').innerHTML = names.map((n) => `<button class="chip dept-chip" data-d="${esc(n)}">${ico('mapf')}${esc(n)}</button>`).join('');
-  $('#depts').querySelectorAll('.chip').forEach((c) => (c.onclick = () => (state.dept === c.dataset.d ? closeDept() : setDept(c.dataset.d))));
-  $('#clearDept').onclick = closeDept;
-  renderGroups();
+  // One listener for everything that leads somewhere, wherever it is drawn.
+  document.addEventListener('click', (e) => {
+    const x = e.target.closest?.('[data-nav],[data-back],[data-close],[data-share],[data-coll],[data-dept],[data-item],[data-line],.item[data-id],.line-row[data-id],[data-page]');
+    if (!x) return;
+    const d = x.dataset;
+    if (d.nav || d.page) openPage(d.nav ?? d.page);
+    else if ('back' in d) back();
+    else if ('close' in d) goHome();
+    else if ('share' in d) share(d.share);
+    else if (d.coll) openPage(`coll:${d.coll}`);
+    else if (d.dept) goDept(d.dept);
+    else select(itemId(d.item ?? d.line ?? d.id));
+  });
+  // Point at a route in a list and it lights up on the map.
+  $('#panel').addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const x = e.target.closest?.('.item[data-id],.line-row[data-id],[data-line]');
+    const id = x ? itemId(x.dataset.line ?? x.dataset.id) : -1;
+    if (typeof id === 'number') map.setFilter('hover-line', ['==', ['get', 'id'], id]);
+  });
+  $('#panel').addEventListener('pointerleave', () => map.setFilter('hover-line', ['==', ['get', 'id'], -1]));
 
+  $('#brand').onclick = goHome;
+  $('#btnShare').onclick = () => share();
   $('#localAlways').onchange = (e) => {
     state.localAlways = e.target.checked;
     applyFilters();
   };
 
-  // Search
+  // Search: a drop-down on a computer, a screen of its own on a phone.
   const input = $('#search');
-  input.addEventListener('input', () => {
-    runSearch(input.value);
-    $('#panelBody').scrollTop = 0;
-  });
+  const openSearch = () => (setOverlay('search', { push: true }), runSearch(input.value));
+  $('#searchOpen').onclick = () => (openSearch(), input.focus());
+  input.addEventListener('focus', () => !PHONE.matches && openSearch());
+  input.addEventListener('input', () => runSearch(input.value));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      input.value = '';
-      runSearch('');
+      e.stopPropagation();
+      closeOverlay();
       input.blur();
     }
-    if (e.key === 'Enter') $('#results .item')?.click();
+    if (e.key === 'Enter') $('#results button')?.click();
   });
-  input.addEventListener('focus', () => PHONE.matches && setSheet('full'));
+  $('#searchClose').onclick = closeOverlay;
+  document.addEventListener('pointerdown', (e) => !PHONE.matches && document.body.dataset.ov === 'search' && !$('#searchBox').contains(e.target) && closeOverlay());
 
-  // Plan | Development tabs
-  document.querySelectorAll('.tabs [data-tab]').forEach((b) => (b.onclick = () => {
-    if (state.page) closePage();
-    setTab(b.dataset.tab);
+  // Map layers
+  $('#layersClose').onclick = closeOverlay;
+  document.querySelectorAll('[data-base]').forEach((b) => b.tagName === 'BUTTON' && (b.onclick = () => {
+    photoLent = false;
+    setBase(b.dataset.base);
+    try {
+      localStorage.setItem('base', state.base);
+    } catch {
+      /* storage unavailable */
+    }
   }));
-  $('#btnTripHome').onclick = () => openPage('trip');
-  $('#btnNumbers').onclick = () => openPage('numbers');
-  $('#btnTour').onclick = startTour;
-  $('#popToggle').onclick = togglePop;
-  $('#popToggle').onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), togglePop());
-  $('#popHint').textContent = t('dev.popHint', { n: fmtPeople(popData.total) });
-  document.querySelectorAll('.status-chips .chip').forEach((c) => (c.onclick = () => {
-    const st = c.dataset.status;
-    state.devStatus.has(st) ? state.devStatus.delete(st) : state.devStatus.add(st);
-    if (!state.devStatus.size) state.devStatus.add(st === 'proposed' ? 'existing' : 'proposed');
-    applyDevFilters();
-    renderDevPanel();
-  }));
-  renderDevPanel();
-  renderHazards();
-
-  // Hide / show the panel (remembered on this device).
-  $('#collapseBtn').onclick = () => setCollapsed(true);
-  $('#edgeTab').onclick = () => {
-    if (panelResize.dragged) return (panelResize.dragged = false);
-    setCollapsed(!state.collapsed);
+  const flip = (id, fn) => {
+    $(id).onclick = fn;
+    $(id).onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), fn());
   };
-  panelResize();
-  $('#edgeTab').title = t('panel.hide');
+  flip('#popToggle', togglePop);
+  flip('#devKeep', () => {
+    state.devKeep = !state.devKeep;
+    applyDevFilters();
+    syncLayersPanel();
+  });
+  $('#devToLayers').onclick = () => toggleOverlay('layers');
   $('#allLayers').onclick = () => {
     const optional = CAT_KEYS.filter((k) => !ESSENTIAL.includes(k));
     const anyOn = optional.some((k) => !state.hidden.has(k)) || state.rail;
@@ -1365,6 +1643,16 @@ function buildPanel() {
     applyFilters();
     renderLayers();
   };
+
+  // Development
+  $('#popHint').textContent = t('dev.popHint', { n: fmtPeople(popData.total) });
+  document.querySelectorAll('.status-chips button').forEach((c) => (c.onclick = () => {
+    const st = c.dataset.status;
+    state.devStatus.has(st) ? state.devStatus.delete(st) : state.devStatus.add(st);
+    if (!state.devStatus.size) state.devStatus.add(st === 'proposed' ? 'existing' : 'proposed');
+    applyDevFilters();
+    renderDevPanel();
+  }));
   $('#devIntroMore').onclick = () => $('#devIntroWrap').classList.add('open');
   $('#allThemes').onclick = () => {
     if (state.devThemes.size) state.devThemes.clear();
@@ -1372,133 +1660,138 @@ function buildPanel() {
     applyDevFilters();
     renderDevPanel();
   };
-  $('#openPanel').onclick = () => setCollapsed(false);
-  try {
-    if (localStorage.getItem('panelCollapsed') === '1') setCollapsed(true);
-  } catch {
-    /* storage unavailable */
-  }
 
-  // Sheet handle (phone)
-  $('#sheetHandle').onclick = () => {
-    const s = $('#panel').dataset.state;
-    setSheet(s === 'full' ? 'peek' : 'full');
+  // Computers: fold the page away or make it wider.
+  $('#edgeTab').onclick = () => {
+    if (panelResize.dragged) return (panelResize.dragged = false);
+    setCollapsed(!state.collapsed);
   };
-  // Map (floating, bottom middle, shown while the panel fills the screen): hide the panel to show the
-  // whole map. The "Haiti Plan" button then appears in the same spot to bring it back.
-  $('#mapBtn').onclick = () => {
-    setSheet('peek');
-    setCollapsed(true);
-  };
-  // Drag the sheet by its handle, title or tabs: it follows the finger. Up → all the way to the top.
-  // Down → back to the small view, or off the screen (the "Haiti Plan" button brings it back).
-  // A tap on a tab still works; only a real drag moves the sheet.
-  let drag = null;
-  let suppressClick = false;
-  const sheet = $('#panel');
-  // The item's header is a drag zone too: on phones it replaces the title box while something is open.
-  const ZONES = '.sheet-handle, .brand-row, .tabs, .detail-top, #detail > h2, #page > h2, .deptmode #home .block-head, #deptBack';
-  {
-    const z = sheet;
-    z.addEventListener('pointerdown', (e) => {
-      if (!PHONE.matches || !e.target.closest(ZONES)) return;
-      if (sheet.dataset.state === 'full' && e.target.closest('.brand-row')) return;
-      suppressClick = false;
-      drag = { y: e.clientY, h: sheet.getBoundingClientRect().height, state: sheet.dataset.state, moved: false, z, id: e.pointerId };
-    });
-    z.addEventListener('pointermove', (e) => {
-      if (!drag || drag.z !== z) return;
-      drag.lastY = e.clientY;
-      const dy = e.clientY - drag.y;
-      if (!drag.moved && Math.abs(dy) > 8) {
-        drag.moved = true;
-        z.setPointerCapture(drag.id);
-        sheet.style.transition = 'none';
-      }
-      if (drag.moved) sheet.style.height = `${clamp(drag.h - dy, 40, window.innerHeight)}px`;
-    });
-    const end = (e) => {
-      if (!drag || drag.z !== z) return;
-      const { moved } = drag;
-      const vh = window.innerHeight;
-      // Height of the sheet where the finger let go.
-      // Use the last real finger position: a cancelled touch can report a bogus position.
-      const released = clamp(drag.h - ((drag.lastY ?? drag.y) - drag.y), 0, vh);
-      sheet.style.transition = '';
-      sheet.style.height = '';
-      drag = null;
-      if (!moved) return;
-      // Swallow only the click that ends this drag (if the browser sends one), never a later tap.
-      suppressClick = true;
-      setTimeout(() => (suppressClick = false), 350);
-      // Snap to whichever size is closest to where the finger let go: hidden, small, middle or full.
-      const snaps = [['hidden', 40], ['peek', 176], ['half', vh * 0.52], ['tall', vh * 0.75], ['full', vh]];
-      const [name] = snaps.reduce((a, b) => (Math.abs(b[1] - released) < Math.abs(a[1] - released) ? b : a));
-      if (name === 'hidden') {
-        setSheet('peek');
-        setCollapsed(true);
-      } else setSheet(name);
-    };
-    z.addEventListener('pointerup', end);
-    z.addEventListener('pointercancel', end);
-  }
-  sheet.addEventListener('click', (e) => {
-    if (!suppressClick) return;
-    suppressClick = false;
-    e.stopPropagation();
-    e.preventDefault();
-  }, true);
+  panelResize();
+  setCollapsed(false);
+  wireSheet();
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && tour) return endTour();
-    if (e.key === 'Escape' && document.activeElement === document.body) {
-      stopFly();
-      closeSelection();
-    }
+    if (e.key !== 'Escape') return;
+    if (cap3d?.riding) return stopCap3dRide();
+    if (flying) return stopFly();
+    if (tour) return endTour();
+    if (document.body.dataset.ov) return closeOverlay();
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+    if (state.page || state.selected != null) back();
   });
 }
 
+// Phones: the page is a sheet over the map with three heights. It follows the finger and settles on the nearest.
+function wireSheet() {
+  const sheet = $('#panel');
+  const heights = () => {
+    const room = window.innerHeight - TABBAR;
+    return { peek: PEEK, half: room * 0.52, full: room - 60 };
+  };
+  $('#sheetHandle').onclick = () => setSheet(sheet.dataset.state === 'full' ? 'half' : 'full');
+  let drag = null, swallow = false;
+  sheet.addEventListener('pointerdown', (e) => {
+    swallow = false;
+    if (!PHONE.matches || !e.target.closest('.sheet-handle, .sign, .place-head, .page-head, .home-head')) return;
+    // Once the page has been scrolled its head is ordinary content.
+    if ($('#panelBody').scrollTop > 4 && !e.target.closest('.sheet-handle')) return;
+    drag = { y: e.clientY, last: e.clientY, h: sheet.getBoundingClientRect().height, moved: false, id: e.pointerId };
+  });
+  sheet.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    drag.last = e.clientY;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dy) > 8) {
+      drag.moved = true;
+      sheet.setPointerCapture(drag.id);
+      sheet.style.transition = 'none';
+    }
+    if (drag.moved) sheet.style.height = `${clamp(drag.h - dy, 90, heights().full)}px`;
+  });
+  const end = () => {
+    if (!drag) return;
+    const { moved, h, y, last } = drag;
+    drag = null;
+    sheet.style.transition = '';
+    sheet.style.height = '';
+    if (!moved) return;
+    swallow = true;
+    setTimeout(() => (swallow = false), 350);
+    const at = h - (last - y);
+    setSheet(Object.entries(heights()).reduce((a, b) => (Math.abs(b[1] - at) < Math.abs(a[1] - at) ? b : a))[0]);
+  };
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+  sheet.addEventListener('click', (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+}
+
+// Search and layers open over whatever is there. On phones each is a step of its own, so Back closes it.
+function setOverlay(name, { push = false } = {}) {
+  if (push && PHONE.matches && here().ov !== name) {
+    const cur = here();
+    return go({ page: cur.page, sel: cur.sel, ov: name }, { move: false });
+  }
+  if (name) document.body.dataset.ov = name;
+  else delete document.body.dataset.ov;
+  $('#layersPanel').hidden = name !== 'layers';
+  $('#btnLayers')?.classList.toggle('on', name === 'layers');
+  $('#btnLayers')?.setAttribute('aria-expanded', String(name === 'layers'));
+  if (name !== 'search') {
+    $('#results').hidden = true;
+    $('#search').value = '';
+    if (document.activeElement === $('#search')) $('#search').blur();
+  } else runSearch($('#search').value);
+}
+function closeOverlay() {
+  if (here().ov) history.back();
+  else setOverlay(null);
+}
+const toggleOverlay = (name) => (document.body.dataset.ov === name ? closeOverlay() : setOverlay(name, { push: true }));
+
 function setCollapsed(on) {
   state.collapsed = on;
-  $('#panel').classList.toggle('collapsed', on);
-  $('#panel').setAttribute('aria-hidden', on);
-  $('#openPanel').hidden = !on || !PHONE.matches; // on desktop the edge tab reopens the panel
-  $('#edgeTab').classList.toggle('collapsed', on);
-  $('#edgeTab').setAttribute('aria-label', t(on ? 'panel.show' : 'panel.hide'));
-  $('#edgeTab').title = t(on ? 'panel.show' : 'panel.hide');
-  try {
-    localStorage.setItem('panelCollapsed', on ? '1' : '0');
-  } catch {
-    /* storage unavailable */
-  }
+  document.body.classList.toggle('folded', on);
+  const label = t(on ? 'panel.show' : 'panel.hide');
+  $('#edgeTab').setAttribute('aria-label', label);
+  $('#edgeTab').title = on ? label : `${label} · ${t('panel.resize')}`;
 }
 
 function setSheet(s) {
-  if (!PHONE.matches) return;
-  $('#panel').dataset.state = s;
+  if (PHONE.matches) $('#panel').dataset.state = s;
 }
 
-function renderStats() {
-  const tot = catTotals(plan.features);
-  const railKm = tot.corridor.km + tot.trunk.km;
-  const rings = plan.features.filter((f) => f.properties.category === 'ring' && f.properties.tier === 'national').length;
-  const micro = plan.features.filter((f) => f.properties.category === 'ring' && f.properties.tier === 'local').length;
-  const islands = new Set();
-  for (const f of plan.features) {
-    if (!['bridge', 'ferry', 'corridor'].includes(f.properties.category)) continue;
-    const m = norm(f.properties.name + ' ' + f.properties.original).match(/vache|cayemite|tortue|gonave/g);
-    m?.forEach((x) => islands.add(x));
-  }
-  // The Swiss Alpine corridors are the heart of the plan, so they get a wide tile of their own on top.
-  const alpine = `<button class="stat tap nav wide" data-coll="cat-corridor"><b>${tot.corridor.count}</b><span>${ico('tunnel')}${esc(catLabel('corridor'))} · ${fmtKm(tot.corridor.km)}</span></button>`;
-  $('#stats').innerHTML = alpine + [
-    [Math.round(railKm).toLocaleString(locale()) + ' km', t('stat.rail'), 'trunks', 'train'],
-    [rings, t('stat.rings', { n: micro }), 'rings', 'ring'],
-    [tot.station.count, t('stat.stations'), 'stations', 'station'],
-    [islands.size, t('stat.islands'), 'islands', 'island'],
-  ].map(([b, s, k, i]) => `<button class="stat tap nav" data-coll="${k}"><b>${b}</b><span>${ico(i)}${s}</span></button>`).join('');
-  $('#stats').querySelectorAll('[data-coll]').forEach((b) => (b.onclick = () => openPage(`coll:${b.dataset.coll}`)));
+// ---------- The opening ----------
+function renderHome() {
+  const rail = lines.rail();
+  const place = (id) => (id ? esc(byId.get(id).properties.name.replace(/\s*\(.*\)$/, '')) : t('home.choose'));
+  $('#home').innerHTML = `<div class="home-head"><h1>${t('home.h1')}</h1></div>
+    <p class="lead">${t('home.sub', { n: rail.length, km: fmtKm(rail.reduce((a, f) => a + f.properties.km, 0)) })}</p>
+    <div class="go-box">
+      <button data-go="From"><small>${t('trip.from')}</small><b>${place(state.trip.from)}</b></button>
+      <button data-go="To"><small>${t('trip.to')}</small><b>${place(state.trip.to)}</b></button>
+      <button class="btn primary" data-page="trip">${t('home.go')}</button>
+    </div>
+    <h2>${t('home.saved')}</h2>
+    ${today ? lines.board(lines.sorted('saved').slice(0, 4)) : ''}
+    <div class="actions"><button class="btn" data-page="routes">${t('home.all', { n: rail.length })}</button><button class="btn" id="btnTour">${ICONS.play} ${t('btn.tour')}</button></div>
+    <div class="lang-row">${LANGS.map((l) => `<button type="button" data-lang="${l.code}" lang="${l.code}" ${l.code === getLang() ? 'aria-current="true"' : ''}>${l.code === 'ht' ? 'Kreyòl' : l.label}</button>`).join('')}</div>
+    <details class="fold"><summary>${t('sources')}</summary><p>${t('credits')}</p></details>`;
+  $('#btnTour').onclick = startTour;
+  $('#home').querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => {
+    openPage('trip', { move: false });
+    $(`#trip${b.dataset.go}`)?.focus();
+  }));
+}
 
+function syncLayersPanel() {
+  document.querySelectorAll('button[data-base]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.base === state.base)));
+  $('#devKeep').classList.toggle('off', !state.devKeep);
+  $('#devKeep').setAttribute('aria-checked', String(state.devKeep));
 }
 
 function renderLayers() {
@@ -1509,6 +1802,7 @@ function renderLayers() {
   const open = state.layersOpen;
   const keys = open ? [...TOP_LAYERS, ...CAT_KEYS.filter((k) => !TOP_LAYERS.includes(k))] : TOP_LAYERS;
   const more = CAT_KEYS.length + 1 - TOP_LAYERS.length;
+  if (lines) $('#colourKey').innerHTML = lines.colourKey();
   $('#layers').innerHTML = keys.map((k) => {
     const c = CATS[k];
     const sw = { line: '<i></i>', rail: '<i class="rail"></i>', dash: '<i class="dash"></i>', thin: '<i class="thin"></i>', dot: '<i class="dot"></i>', ring: '<i class="ring"></i>', square: '<i class="square"></i>' }[c.swatch];
@@ -1519,7 +1813,7 @@ function renderLayers() {
       <span class="layer-meta">${meta}</span>
       <span class="switch"></span></li>`;
   }).join('') + (open ? `<li class="layer ${state.rail ? '' : 'off'}" data-k="__rail" role="switch" tabindex="0" aria-checked="${state.rail}">
-      <span class="swatch" style="--c:#34D399"><i class="rail"></i></span>
+      <span class="swatch" style="--c:${CATS.corridor.color}"><i class="rail"></i></span>
       <span class="layer-name">${t('rail.label')}<small>${t('rail.hint')}</small></span>
       <span class="layer-meta"></span><span class="switch"></span></li>` : '') +
     `<li><button class="layer-more" id="layersMore" aria-expanded="${!!open}">${esc(open ? t('layers.less') : t('layers.more', { n: more }))}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button></li>`;
@@ -1545,104 +1839,109 @@ function renderLayers() {
   });
 }
 
-// An open department is its own step in the history: Back (button or phone) closes it.
-// The "Find by type" buttons. Inside an open department they list only that department's places.
-function renderGroups() {
-  const box = $('#groups');
-  if (!box || !plan) return;
-  const d = state.dept;
-  box.innerHTML = GROUPS.map((g) => [g, groupFeats(g, d).length]).filter(([, n]) => n).map(([g, n]) => `<button class="chip type-chip" data-g="${g.k}" style="--c:${groupColor(g)}">${ico(g.icon)}${esc(t(`grp.${g.k}`))}<small>${n}</small></button>`).join('');
-  box.querySelectorAll('.chip').forEach((b) => (b.onclick = () => openPage(`coll:g-${b.dataset.g}${d ? `@${d}` : ''}`)));
+
+// ---------- Departments ----------
+// Each department by its outline, so it can be found by shape as well as by name.
+// Three soft colours, given out so that no two neighbours share one.
+const DEPT_TINT = { Artibonite: '#EBD99A', 'Nord-Est': '#EBD99A', 'Sud-Est': '#EBD99A', "Grand'Anse": '#EBD99A', Nord: '#B4D6A2', Ouest: '#B4D6A2', Sud: '#B4D6A2', Centre: '#D3C3E8', 'Nord-Ouest': '#D3C3E8', Nippes: '#D3C3E8' };
+function deptShape(f) {
+  const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  const b = bboxOf(polys.flat(2)), kx = Math.cos(rad(b[1]));
+  const w = (b[2] - b[0]) * kx, h = b[3] - b[1], k = Math.min(60 / w, 44 / h);
+  const X = (x) => ((x - b[0]) * kx * k + (64 - w * k) / 2).toFixed(1), Y = (y) => ((b[3] - y) * k + (48 - h * k) / 2).toFixed(1);
+  return `<svg class="shape" viewBox="0 0 64 48" aria-hidden="true" style="--d:${DEPT_TINT[f.properties.name]}"><path d="${polys.map((p) => `M${p[0].map(([x, y]) => `${X(x)} ${Y(y)}`).join('L')}Z`).join('')}"/></svg>`;
 }
-function closeDept() {
-  if (history.state?.dept) {
-    closeDept.pending = true;
-    history.back();
-  } else setDept(null);
+function placesHTML() {
+  const names = depts.features.map((f) => f.properties.name).sort((a, b) => a.localeCompare(b));
+  const by = new Map(depts.features.map((f) => [f.properties.name, f]));
+  return `<div class="page-head"><h2>${t('nav.places')}</h2>${closeBtn()}</div>
+    <p class="lead">${t('places.sub')}</p>
+    <h3>${t('h.departments')}</h3>
+    <div class="dept-grid">${names.map((n) => `<button data-dept="${esc(n)}">${deptShape(by.get(n))}<b>${esc(n)}</b><small>${t('places.people', { n: fmtPeople(stats?.depts[n]) })}</small></button>`).join('')}</div>
+    <h3>${t('h.browse')}</h3>
+    ${groupsHTML()}`;
 }
-function setDept(name, { move = true, fromBack = false } = {}) {
-  if (name && !fromBack) {
-    const hs = history.state ?? {};
-    if (!hs.dept) history.pushState({ ...hs, dept: name }, '', location.href);
-    else if (hs.dept !== name) history.replaceState({ ...hs, dept: name }, '', location.href);
-  }
-  // Details of something outside the newly chosen department would sit in the wrong place.
-  const cur = state.selected != null && (byId.get(state.selected) ?? devById.get(state.selected));
-  if (name && cur && cur.properties.dept !== name) clearSelection();
-  // Remember the view before the first department is opened, and return to it when the department is closed.
-  const prevDept = state.dept;
-  if (name && !prevDept) setDept.saved = closeSelection.saved ?? saveView();
-  if (name && !prevDept) closeSelection.saved = null;
-  // Closing the department also closes a city or route opened inside it.
-  if (!name && prevDept && state.selected != null) {
-    closeSelection.saved = null;
-    clearSelection();
-  }
-  if (!name && prevDept && move && setDept.saved) map.flyTo({ ...MOVE, ...setDept.saved });
-  if (!name) setDept.saved = null;
-  state.dept = name;
-  applyFilters();
-  renderGroups();
-  $('#depts').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.d === name));
-  $('#depts').classList.toggle('compact', !!name);
-  $('#deptBack').hidden = !name;
-  const card = $('#deptCard');
-  if (!name) {
-    card.innerHTML = '';
-    $('#deptCities').innerHTML = '';
-    placeDetail();
-    return;
-  }
-  const feats = plan.features.filter((f) => f.properties.dept === name);
+// "Find by type". Inside an open department it lists only that department's places.
+function groupsHTML(d) {
+  return `<ul class="kinds">${GROUPS.map((g) => [g, groupFeats(g, d).length]).filter(([, n]) => n).map(([g, n]) => `<li><button data-coll="g-${g.k}${d ? `@${esc(d)}` : ''}" style="--c:${groupColor(g)}"><span class="ico-c">${ico(g.icon)}</span><b>${esc(t(`grp.${g.k}`))}</b><span class="k">${n}</span>${ICONS.chev}</button></li>`).join('')}</ul>`;
+}
+function deptHTML(name) {
+  const f = depts.features.find((x) => x.properties.name === name);
+  const feats = plan.features.filter((x) => x.properties.dept === name);
   const tt = catTotals(feats);
-  const roadKm = ROAD_CATS.reduce((s, k) => s + tt[k].km, 0);
+  const roadKm = ROAD_CATS.reduce((sum, k) => sum + tt[k].km, 0);
   const towns = tt.city.count + tt.town.count;
   // Main cities and towns of the department, largest first.
   const seen = new Set();
   const cities = feats
-    .filter((f) => ['city', 'town'].includes(f.properties.category))
+    .filter((x) => ['city', 'town'].includes(x.properties.category))
     .sort((a, b) => (stats?.places[b.properties.id]?.p5 ?? 0) - (stats?.places[a.properties.id]?.p5 ?? 0))
-    .filter((f) => { const k = norm(f.properties.name.replace(/\s*\(.*\)$/, '')); return seen.has(k) ? false : seen.add(k); })
+    .filter((x) => { const k = placeKey(x.properties.name); return seen.has(k) ? false : seen.add(k); })
     .slice(0, 12);
-  const routes = feats.filter((f) => ROAD_CATS.includes(f.properties.category) && f.properties.tier === 'national').sort((a, b) => b.properties.km - a.properties.km);
-  card.innerHTML = `<div class="dept-card">
-    <h3>${esc(name)}</h3>
-    <p>${stats?.depts[name] ? `<b>${t('dev.deptPeople', { n: fmtPeople(stats.depts[name]) })}</b> · ` : ''}${t('dept.summary', { n: feats.length, km: fmtKm(roadKm), towns })}</p>
-    <p class="dept-cost">${ico('coin')}${t('dept.cost', { cost: fmtMoney(feats.filter((f) => f.geometry.type === 'LineString' && engKind(f.properties)).reduce((sum, f) => sum + routeMid(f), 0)) })}</p>
-    <div class="bar">${ROAD_CATS.filter((k) => tt[k].km).map((k) => `<span style="--c:${CATS[k].color};width:${(tt[k].km / roadKm) * 100}%" title="${catLabel(k)}: ${fmtKm(tt[k].km)}"></span>`).join('')}</div>
-    <div class="legend-row legs">${ROAD_CATS.filter((k) => tt[k].km).map((k) => `<button class="leg nav" data-coll="cat-${k}@${esc(name)}" style="--c:${CATS[k].color}">${ico(CAT_ICON[k])}${catLabel(k)} ${fmtKm(tt[k].km)}</button>`).join('')}</div>
-    ${routes.length ? `<p class="sub-head">${t('list.main')}</p>${listMore(routes)}` : ''}
-  </div>`;
-  $('#deptCities').innerHTML = cities.length ? `<p class="sub-head" style="margin:12px 0 6px">${t('dept.cities')}</p><div class="depts compact city-chips">${cities.map((f) => `<button class="chip ${state.selected === f.properties.id ? 'on' : ''}" data-id="${f.properties.id}">${ico(CAT_ICON[f.properties.category])}${esc(f.properties.name.replace(/\s*\(.*\)$/, ''))}</button>`).join('')}</div>` : '';
-  $('#deptCities').querySelectorAll('.chip').forEach((b) => (b.onclick = () => (state.selected === Number(b.dataset.id) ? closeSelection() : select(Number(b.dataset.id)))));
-  card.querySelectorAll('.item').forEach((b) => (b.onclick = () => select(itemId(b.dataset.id))));
-  card.querySelectorAll('[data-coll]').forEach((b) => (b.onclick = () => openPage(`coll:${b.dataset.coll}`)));
-  placeDetail();
-  if (PHONE.matches && $('#panel').dataset.state === 'peek') setSheet('half');
-  if (PHONE.matches) $('#panelBody').scrollTop = 0;
-  else $('#depts').scrollIntoView({ block: 'start', behavior: 'smooth' });
-  if (move) {
-    const d = depts.features.find((f) => f.properties.name === name);
-    const b = bboxOf(d.geometry.coordinates.flat(2));
-    const pd = pad();
-    const cam = safeCam([[b[0], b[1]], [b[2], b[3]]], { padding: { ...pd, top: 20, bottom: PHONE.matches ? pd.bottom : 20, right: 40 } });
-    // A touch closer than an exact fit: the department fills the view, its edges may crop slightly.
-    if (cam) map.flyTo({ center: cam.center, zoom: cam.zoom + 0.1, pitch: state.terrain ? 30 : 0, bearing: 0, padding: NO_PAD, ...MOVE });
-  }
+  // Every numbered route that stops here, not only those filed under the department.
+  const keys = new Set(feats.filter((x) => ['city', 'town', 'station'].includes(x.properties.category)).map((x) => placeKey(x.properties.city ?? x.properties.name)));
+  const served = lines.rail().filter((x) => x.properties.dept === name || lines.line(x).stops.some((st) => keys.has(st.key)));
+  const others = feats.filter((x) => ROAD_CATS.includes(x.properties.category) && x.properties.tier === 'national' && !lines.isRail(x)).sort((a, b) => b.properties.km - a.properties.km);
+  const cost = feats.filter((x) => x.geometry.type === 'LineString' && engKind(x.properties)).reduce((sum, x) => sum + routeMid(x), 0);
+  return `<header class="place-head">${headTop(name)}<div class="dept-title"><div><h2>${esc(name)}</h2><p class="sub">${t('fact.dept')} · ${t('places.people', { n: fmtPeople(stats?.depts[name]) })}</p></div>${deptShape(f)}</div></header>
+    ${cities.length ? `<section class="block"><h3>${t('dept.cities')}</h3><div class="chips">${cities.map((x) => `<button class="chip" data-item="${x.properties.id}">${esc(x.properties.name.replace(/\s*\(.*\)$/, ''))}</button>`).join('')}</div></section>` : ''}
+    ${served.length ? `<section class="block"><h3>${t('nav.routes')}</h3>${lines.board(served)}</section>` : ''}
+    <section class="block"><h3>${t('num.network')}</h3>
+      <div class="bar">${ROAD_CATS.filter((k) => tt[k].km).map((k) => `<span style="--c:${CATS[k].color};width:${(tt[k].km / roadKm) * 100}%" title="${catLabel(k)}: ${fmtKm(tt[k].km)}"></span>`).join('')}</div>
+      <div class="legend-row legs">${ROAD_CATS.filter((k) => tt[k].km).map((k) => `<button class="leg" data-coll="cat-${k}@${esc(name)}" style="--c:${CATS[k].color}"><i></i>${catLabel(k)} ${fmtKm(tt[k].km)}</button>`).join('')}</div>
+      <p class="note">${t('dept.summary', { n: feats.length, km: fmtKm(roadKm), towns })}. ${t('dept.cost', { cost: fmtMoney(cost) })}</p>
+      ${others.length ? listMore(others) : ''}</section>
+    <section class="block"><h3>${t('h.browse')}</h3>${groupsHTML(name)}</section>`;
+}
+function wireDept(box, name, move) {
+  if (!move) return;
+  const b = bboxOf(depts.features.find((x) => x.properties.name === name).geometry.coordinates.flat(2));
+  const cam = safeCam([[b[0], b[1]], [b[2], b[3]]], { padding: pad() });
+  if (cam) map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: state.terrain ? 30 : 0, bearing: 0, padding: NO_PAD, ...MOVE });
+}
+
+// ---------- The departures board: all numbered routes ----------
+function routesHTML() {
+  const rail = lines.rail();
+  const tot = catTotals(plan.features);
+  const extra = [['cat-bridge', 'bridge'], ['cat-ferry', 'ferry'], ['islands', null], ['rings', 'ring'], ['cat-urban', 'urban'], ['cat-feeder', 'feeder']];
+  return `<div class="page-head"><h2>${t('nav.routes')}</h2>${closeBtn()}</div>
+    <p class="lead">${t('routes.sub')}</p>
+    ${lines.colourKey()}
+    <div class="segmented" role="group" aria-label="${t('sort.aria')}">${['id', 'saved', 'km'].map((k) => `<button type="button" data-order="${k}" aria-pressed="${state.sort === k}">${t(`sort.${k}`)}</button>`).join('')}</div>
+    <div id="routeBoard">${lines.board(lines.sorted(state.sort))}</div>
+    <p class="source">${t('why.note')}</p>
+    <h3>${t('routes.more')}</h3>
+    <ul class="kinds">${extra.map(([key, k]) => `<li><button data-coll="${key}" style="--c:${CATS[k ?? 'bridge'].color}"><span class="ico-c">${ico(k ? CAT_ICON[k] : 'island')}</span><b>${esc(collText(key).title)}</b><span class="k">${k ? tot[k].count : collSet(key).length}</span>${ICONS.chev}</button></li>`).join('')}</ul>`;
+}
+function wireRoutes(box, key, move) {
+  box.querySelectorAll('[data-order]').forEach((b) => (b.onclick = () => {
+    state.sort = b.dataset.order;
+    box.querySelectorAll('[data-order]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    box.querySelector('#routeBoard').innerHTML = lines.board(lines.sorted(state.sort));
+  }));
+  if (move) homeView();
 }
 
 function runSearch(q) {
   const box = $('#results');
   const terms = norm(q).split(/\s+/).filter(Boolean);
   if (!terms.length) {
-    box.hidden = true;
-    setTab(state.tab);
+    // Nothing typed yet: the biggest places, one tap away.
+    const big = tripPlaces().filter((f) => f.properties.category === 'city').sort((a, b) => (stats?.places[b.properties.id]?.p5 ?? 0) - (stats?.places[a.properties.id]?.p5 ?? 0)).slice(0, 6);
+    box.innerHTML = `<p class="results-head">${t('search.hint')}</p><ul class="list">${big.map((f) => itemHTML(f, '')).join('')}</ul>`;
+    box.hidden = false;
     return;
   }
   const hits = [];
   for (const f of plan.features) {
     const p = f.properties;
-    const hay = norm(`${displayName(p)} ${p.name} ${displaySub(p)} ${p.dept} ${p.original} ${catLabel(p.category)} ${modeText(p) ?? ''} ${p.mode ?? ''} ${p.tunnel ?? ''}`);
+    const no = lines.isRail(f) ? `${p.id} ${t('route.n', { n: p.id })} ${lines.title(f).text}` : '';
+    if (no && terms.length === 1 && terms[0] === String(p.id)) {
+      hits.push([-100, f]);
+      continue;
+    }
+    const hay = norm(`${no} ${displayName(p)} ${p.name} ${displaySub(p)} ${p.dept} ${p.original} ${catLabel(p.category)} ${modeText(p) ?? ''} ${p.mode ?? ''} ${p.tunnel ?? ''}`);
     if (terms.every((w) => hay.includes(w))) {
       const score = (norm(displayName(p)).startsWith(terms[0]) ? 0 : 10) + p.sort + (p.tier === 'local' ? 5 : 0);
       hits.push([score, f]);
@@ -1659,10 +1958,7 @@ function runSearch(q) {
     ? `<p class="results-head">${hits.length === 1 ? t('res.one') : t('res.count', { n: hits.length })}</p><ul class="list">${hits.slice(0, 40).map(([, f]) => itemHTML(f)).join('')}</ul>`
     : `<p class="empty">${t('res.none', { q: esc(q) })}</p>`;
   box.hidden = false;
-  $('#home').hidden = true;
-  $('#devHome').hidden = true;
-  syncPage();
-  box.querySelectorAll('.item').forEach((b) => (b.onclick = () => select(itemId(b.dataset.id))));
+  box.scrollTop = 0;
 }
 
 async function share(name) {
@@ -1696,13 +1992,13 @@ function applyControlText() {
     }
   };
   set('#btn3d', 'ctl.terrain');
-  set('#btnBase', state.base === 'satellite' ? 'ctl.toStreets' : 'ctl.toSat');
-  set('#btnHome', 'ctl.home');
+  set('#btnLayers', 'layers.title');
   set('#btnShare', 'ctl.share');
   set('#btnLang', 'ctl.lang');
+  set('#brand', 'app.title');
   updateZoomToggle();
-  if ($('#langCode')) $('#langCode').textContent = getLang().toUpperCase();
-  document.querySelectorAll('#langMenu [data-lang], #langRow [data-lang]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lang === getLang())));
+  $('#langCode').textContent = getLang().toUpperCase();
+  document.querySelectorAll('#langMenu [data-lang]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lang === getLang())));
 }
 
 function applyStaticText() {
@@ -1712,6 +2008,7 @@ function applyStaticText() {
   document.querySelectorAll('[data-i18n-aria]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.i18nAria)));
   $('#search').placeholder = t('search.placeholder');
   applyControlText();
+  if (typeof syncCap3dBarText === 'function') syncCap3dBarText();
 }
 
 function changeLang(code) {
@@ -1720,21 +2017,21 @@ function changeLang(code) {
   const label = LANGS.find((l) => l.code === code)?.label;
   if (!plan) return;
   $('#popHint').textContent = t('dev.popHint', { n: fmtPeople(popData.total) });
-  renderStats();
+  lines.reset(); // stop and river names are built in the current language
   renderLayers();
-  renderGroups();
-  if (state.dept) setDept(state.dept, { move: false });
-  if (state.selected && byId.has(state.selected)) renderDetail(byId.get(state.selected));
-  if (state.selected && devById.has(state.selected)) renderDevDetail(devById.get(state.selected));
   renderDevPanel();
-  if (map.getLayer('dev-labels')) map.setLayoutProperty('dev-labels', 'text-field', devLabelExpr());
-  if ($('#search').value) runSearch($('#search').value);
-  if (state.page) renderPage(state.page, { move: false, keep: true });
   renderHazards();
-  if (state.selected && hazById.has(state.selected)) renderHazDetail(hazById.get(state.selected));
+  setCollapsed(state.collapsed);
+  if (map.getLayer('dev-labels')) map.setLayoutProperty('dev-labels', 'text-field', devLabelExpr());
+  if (state.page) renderPage(state.page, { move: false });
+  const f = byId.get(state.selected) ?? devById.get(state.selected);
+  if (f) (byId.has(state.selected) ? renderDetail : renderDevDetail)(f);
+  else if (hazById.has(state.selected)) renderHazDetail(hazById.get(state.selected));
+  else if (!state.page) renderHome();
+  layout();
+  if (document.body.dataset.ov === 'search') runSearch($('#search').value);
   changeLang.busy = true;
   if (tour) showStep(tour.i);
-  else if (!$('#tour').hidden) maybeShowHint(true);
   changeLang.busy = false;
   if (map.getLayer('labels-infra')) map.setLayoutProperty('labels-infra', 'text-field', infraLabel());
   for (const id of ['osm-water', 'osm-towns', 'osm-islands', 'osm-villages', 'osm-suburbs']) map.getLayer(id) && map.setLayoutProperty(id, 'text-field', osmName());
@@ -1835,7 +2132,7 @@ function addDevLayers() {
   // Proposed: solid colour, white ring. Existing: dark, coloured ring. Potential (government / studies): see-through colour.
   const circlePaint = {
     'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['case', proposed, 4.5, potential, 4, 2.5], 12, ['case', proposed, 9, potential, 8, 5.5]],
-    'circle-color': ['case', proposed, devColor, potential, devColor, '#0d1117'],
+    'circle-color': ['case', proposed, devColor, potential, devColor, '#ffffff'],
     'circle-opacity': ['case', potential, 0.35, 1],
     'circle-stroke-color': ['case', proposed, '#ffffff', devColor],
     'circle-stroke-width': ['case', proposed, 2, 2],
@@ -1849,18 +2146,30 @@ function addDevLayers() {
 
 const DEV_LAYERS = ['icons-dev-main', 'icons-dev-minor', 'dev-fill', 'dev-lines-solid', 'dev-lines-dashed', 'dev-points-minor', 'dev-points-main', 'dev-labels'];
 const DEV_BASE = {};
+// Development sites have their own section. Elsewhere they stay off the map, unless the visitor keeps them on
+// (Map layers), opens a list of them, or opens one of them.
+function devScope() {
+  const themes = new Set(), status = new Set();
+  if (state.page === 'dev' || state.devKeep || tour?.dev) {
+    state.devThemes.forEach((k) => themes.add(k));
+    state.devStatus.forEach((k) => status.add(k));
+  }
+  const open = devById.get(state.selected)?.properties;
+  if (open) themes.add(open.theme), status.add(open.status);
+  const g = state.page?.startsWith('coll:g-') && groupOf(state.page.slice(5).split('@')[0]);
+  return { themes: [...themes], status: [...status], kinds: g?.dev ?? [] };
+}
 function applyDevFilters() {
   if (!map.getSource('dev')) return;
-  const themes = ['literal', [...state.devThemes]];
-  const status = ['literal', [...state.devStatus]];
+  const { themes, status, kinds } = devScope();
   for (const id of DEV_LAYERS) {
     if (!map.getLayer(id)) continue;
     DEV_BASE[id] ??= map.getFilter(id);
-    map.setFilter(id, ['all', DEV_BASE[id], ['in', ['get', 'theme'], themes], ['in', ['get', 'status'], status]]);
+    map.setFilter(id, ['all', DEV_BASE[id], ['any', ['in', ['get', 'kind'], ['literal', kinds]], ['all', ['in', ['get', 'theme'], ['literal', themes]], ['in', ['get', 'status'], ['literal', status]]]]]);
   }
-  const showProposed = state.devStatus.has('proposed');
-  map.setLayoutProperty('backbone-power', 'visibility', state.devThemes.has('energy') && showProposed ? 'visible' : 'none');
-  map.setLayoutProperty('backbone-fiber', 'visibility', state.devThemes.has('connectivity') && showProposed ? 'visible' : 'none');
+  const showProposed = status.includes('proposed') && (state.page === 'dev' || state.devKeep || !!tour?.dev);
+  map.setLayoutProperty('backbone-power', 'visibility', themes.includes('energy') && showProposed ? 'visible' : 'none');
+  map.setLayoutProperty('backbone-fiber', 'visibility', themes.includes('connectivity') && showProposed ? 'visible' : 'none');
   map.setLayoutProperty('pop-heat', 'visibility', state.pop ? 'visible' : 'none');
 }
 
@@ -1870,20 +2179,6 @@ function togglePop() {
   renderDevPanel();
 }
 
-function setTab(tab) {
-  state.tab = tab;
-  document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  $('#home').hidden = tab !== 'plan' || !$('#results').hidden || !!state.page;
-  $('#devHome').hidden = tab !== 'dev' || !$('#results').hidden || !!state.page;
-  syncPage();
-  if (tab === 'dev' && !setTab.opened) {
-    setTab.opened = true;
-    if (!state.devThemes.size) ['energy', 'water', 'agri', 'housing', 'air', 'mining'].forEach((k) => state.devThemes.add(k));
-    applyDevFilters();
-  }
-  renderDevPanel();
-  if (PHONE.matches && $('#panel').dataset.state === 'peek') setSheet('half');
-}
 
 function renderDevPanel() {
   if (!dev) return;
@@ -1900,7 +2195,7 @@ function renderDevPanel() {
   $('#devCountKey').innerHTML = t('dev.countKey');
   $('#popToggle').classList.toggle('off', !state.pop);
   $('#popToggle').setAttribute('aria-checked', String(state.pop));
-  document.querySelectorAll('.status-chips .chip').forEach((c) => c.classList.toggle('on', state.devStatus.has(c.dataset.status)));
+  document.querySelectorAll('.status-chips button').forEach((c) => c.setAttribute('aria-pressed', String(state.devStatus.has(c.dataset.status))));
   $('#devThemes').innerHTML = Object.entries(DEV_THEMES).map(([k, color]) => {
     const [name, hint] = t(`theme.${k}`);
     const on = state.devThemes.has(k);
@@ -1908,7 +2203,7 @@ function renderDevPanel() {
     return `<li class="layer ${on ? '' : 'off'}" data-k="${k}" role="switch" tabindex="0" aria-checked="${on}">
       <span class="swatch theme-ico" style="--c:${color}">${ico(THEME_ICON[k])}</span>
       <span class="layer-name">${esc(name)}<small>${esc(hint)}</small></span>
-      <span class="layer-meta">${c.existing ? `${fmtPeople(c.existing)} · ` : ''}${c.proposed ? `<b style="color:${color}">${c.proposed}</b>` : ''}${c.potential ? `${c.proposed ? ' · ' : ''}<i class="pot-count" style="--c:${color}">${c.potential}</i>` : ''}</span>
+      <span class="layer-meta">${c.existing ? `${fmtPeople(c.existing)} · ` : ''}${c.proposed ? `<b>${c.proposed}</b>` : ''}${c.potential ? `${c.proposed ? ' · ' : ''}<i class="pot-count" style="--c:${color}">${c.potential}</i>` : ''}</span>
       <span class="switch"></span></li>`;
   }).join('');
   $('#devThemes').querySelectorAll('.layer').forEach((li) => {
@@ -2038,64 +2333,32 @@ function clearDevSelection() {
   map.setFilter('dev-sel-line', ['==', ['get', 'id'], '']);
 }
 
-function selectDev(id, { move = true } = {}) {
-  if (tour) endTour();
-  const f = devById.get(id);
-  stopFly();
-  clearSelection();
-  state.selected = id;
-  const p = f.properties;
-  // Make sure the chosen feature is visible.
-  if (!state.devThemes.has(p.theme) || !state.devStatus.has(p.status)) {
-    state.devThemes.add(p.theme);
-    state.devStatus.add(p.status);
-    applyDevFilters();
-    renderDevPanel();
-  }
+function markDev(f) {
+  const { id } = f.properties;
   const isPt = f.geometry.type === 'Point';
   map.setFilter('dev-sel', isPt ? ['==', ['get', 'id'], id] : ['==', ['get', 'id'], '']);
   map.setFilter('dev-sel-line', isPt ? ['==', ['get', 'id'], ''] : ['==', ['get', 'id'], id]);
-  setHashParam('f', id);
-  if (state.collapsed) setCollapsed(false);
-  $('#search').value = '';
-  $('#results').hidden = true;
-  setTab(state.tab);
   renderDevDetail(f);
-  if (PHONE.matches && $('#panel').dataset.state === 'peek') setSheet('half');
-  openedPage();
-  if (move) requestAnimationFrame(() => fitFeature(f, isPt ? { zoom: Math.max(map.getZoom(), 11) } : {}));
 }
 
 function renderDevDetail(f) {
   const p = f.properties;
-  const color = devColorOf(p);
-  const g = f.geometry;
-  const c = g.type === 'Point' ? g.coordinates : [(f._bbox[0] + f._bbox[2]) / 2, (f._bbox[1] + f._bbox[3]) / 2];
-  const gm = `https://www.google.com/maps/search/?api=1&query=${c[1].toFixed(5)},${c[0].toFixed(5)}`;
   const facts = devFacts(p);
   const el = $('#detail');
   el.innerHTML = `
-    <div class="detail-top">${backBtn()}<span class="pill" style="--c:${color}">${devIco(p)}${esc(t(`kind.${p.kind}`))}</span></div>
-    <h2>${esc(devName(p))}</h2>
-    <div class="badges">
-      <span class="badge ${p.status}">${statusLabel(p)}</span>
-      <span class="badge">${esc(t(`theme.${p.theme}`)[0])}</span>
-    </div>
-    <p class="note">${esc(devWhy(p))}</p>
-    ${facts.length ? `<div class="facts">${facts.map(([v, k]) => factHTML(v, esc(k), k === t('fact.dept') && v === p.dept ? 'dept' : null, '', k === t('fact.dept') ? 'mapf' : null)).join('')}</div>` : '<div style="height:12px"></div>'}
+    <header class="place-head">${headTop(devName(p))}<h2>${esc(devName(p))}</h2><p class="sub" style="--c:${devColorOf(p)}"><span class="ico-c">${devIco(p)}</span>${esc(t(`theme.${p.theme}`)[0])}</p></header>
+    <div class="badges"><span class="badge ${p.status}">${statusLabel(p)}</span></div>
+    <p class="lead">${esc(devWhy(p))}</p>
+    ${facts.length ? `<div class="facts">${facts.map(([v, k]) => factHTML(v, esc(k), k === t('fact.dept') && v === p.dept ? 'dept' : null, '', k === t('fact.dept') ? 'mapf' : null)).join('')}</div>` : ''}
     <div class="actions">
       <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
       ${hasView(p) ? `<button class="btn" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
-      <a class="btn" href="${gm}" target="_blank" rel="noopener">${ICONS.map} ${t('btn.gmaps')}</a>
-      <button class="btn" id="btnShareF">${ICONS.share} ${t('btn.share')}</button>
+      <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t('btn.gmaps')}</a>
     </div>
     ${p.status === 'proposed' ? `<p class="source">${esc(t('dev.screening'))}</p>` : ''}
     ${p.status === 'potential' ? `<p class="source">${esc(t('dev.potentialNote'))}</p>` : ''}
     <p class="source">${esc(t('dev.source', { src: p.status === 'proposed' ? t('src.rules') : t(`src.${p.src}`) }))}</p>`;
-  el.hidden = false;
-  el.querySelector('#detailClose').onclick = closeSelection;
-  el.querySelector('#btnZoom').onclick = () => (showMap(), fitFeature(f, g.type === 'Point' ? { zoom: 13 } : { whole: true }));
-  el.querySelector('#btnShareF').onclick = () => share(devName(p));
+  el.querySelector('#btnZoom').onclick = () => (showMap(), fitFeature(f, f.geometry.type === 'Point' ? { zoom: 13 } : { whole: true }));
   el.querySelector('#btn3dView')?.addEventListener('click', () => orbit3D(f));
   wireActs(el, f);
 }
@@ -2114,7 +2377,9 @@ const ENG = {
   bridge: { spec: 'spec.bridge', grade: 0.05, cost: { surface: 3, viaduct: 40 }, car: 60 },
   ferry: { spec: 'spec.ferry' },
 };
-const ENG_COLORS = { surface: '#34D399', viaduct: '#7DD3FC', tunnel: '#F5A524', mountain: '#FB7185' };
+const ENG_COLORS = { surface: '#A9B1BB', viaduct: '#2F86C9', tunnel: '#14171C', mountain: '#B7791F' };
+// Ink disappears on the satellite photo, so highlighted tunnels turn amber there.
+const secColor = (k) => (state.base === 'satellite' && k === 'tunnel' ? '#F5A524' : ENG_COLORS[k]);
 function engKind(p) {
   if (p.mode === RAIL_MODE) return 'rail';
   if (p.category === 'ring') return p.tier === 'local' ? 'ringLocal' : 'ringNat';
@@ -2134,11 +2399,11 @@ function engineeringHTML(f, s, sm) {
   const parts = {};
   if (k === 'ferry') {
     // Two drive-on terminals plus vessels.
-    return `<div class="eng">
-      <div class="profile-head"><h3>${t('eng.title')}</h3></div>
+    return `<section class="block eng">
+      <h3>${t('eng.title')}</h3>
       <p class="eng-spec">${esc(t(e.spec))}</p>
       <div class="eng-tiles"><div class="cost tap info" data-act="ferry" role="button" tabindex="0"><b>${fmtRange(25, 45)}</b><span>${ico('coin')}${t('eng.cost')}</span></div><div class="tap info" data-act="ferry" role="button" tabindex="0"><b>${fmtMin(km / 30 + 0.5)}</b><span>${ico('ship')}${t('eng.crossing')}</span></div></div>
-      ${costNote()}</div>`;
+      ${costNote()}</section>`;
   }
   // A grade-limited track line through the terrain: where the ground is far above it → tunnel (or a
   // mountain section for ordinary roads); far below it or under water → viaduct / bridge; else at grade.
@@ -2154,6 +2419,7 @@ function engineeringHTML(f, s, sm) {
     for (let j = Math.max(0, i - win); j <= Math.min(n - 1, i + win); j++) (sum += sm[j]), c++;
     return sum / c;
   });
+  const own = p.id === 41 && design41 ? [design41.startKm, design41.startKm + design41.sections.at(-1).to] : null;
   const F = avg.slice(), Bk = avg.slice();
   for (let i = 1; i < n; i++) F[i] = clamp(avg[i], F[i - 1] - g, F[i - 1] + g);
   for (let i = n - 2; i >= 0; i--) Bk[i] = clamp(avg[i], Bk[i + 1] - g, Bk[i + 1] + g);
@@ -2162,15 +2428,19 @@ function engineeringHTML(f, s, sm) {
     // Embankments up to 25 m and cuttings up to 40 m count as at-grade construction.
     const type = s[i].e <= 0 || diff < -25 ? 'viaduct' : diff > 40 ? (e.tunnels ? 'tunnel' : 'mountain') : 'surface';
     parts[type] = (parts[type] ?? 0) + 1;
-    types.push(type);
+    types.push(own && s[i].d >= own[0] && s[i].d <= own[1] ? null : type);
   }
   // Where each kind of section lies, as map lines (tap a legend entry to see them).
   const runs = {};
   for (let i = 0; i < n;) {
     let j = i;
     while (j + 1 < n && types[j + 1] === types[i]) j++;
-    (runs[types[i]] ??= []).push(s.slice(Math.max(0, i - 1), Math.min(n, j + 2)).map((v) => v.p));
+    if (types[i]) (runs[types[i]] ??= []).push(s.slice(Math.max(0, i - 1), Math.min(n, j + 2)).map((v) => v.p));
     i = j + 1;
+  }
+  if (own) for (const q of design41.sections) {
+    const at = (km) => Math.round((km * 1000) / design41.stepM);
+    (runs[{ bridge: 'viaduct', tunnel: 'tunnel', ground: 'surface' }[q.type]] ??= []).push(design41.points.slice(at(q.from), at(q.to) + 1).map((v) => v.slice(0, 2)));
   }
   f._secs = runs;
   // Shares of the sampled points, applied to the route's measured length.
@@ -2188,17 +2458,17 @@ function engineeringHTML(f, s, sm) {
   const tile = (b, label) => `<div class="tap info" data-act="speed" role="button" tabindex="0"><b>${b}</b><span>${label}</span></div>`;
   const times = [tile(fmtMin(km / e.car), ico('car') + t('eng.car'))];
   if (e.train) times.push(tile(fmtMin(km / e.train), ico('train') + t('eng.train')));
-  return `<div class="eng">
-    <div class="profile-head"><h3>${t('eng.title')}</h3></div>
+  return `<section class="block eng">
+    <h3>${t('eng.title')}</h3>
     <p class="eng-spec">${esc(t(e.spec))}</p>
     <div class="bar">${order.map((key) => `<span style="--c:${ENG_COLORS[key]};width:${(parts[key] / km) * 100}%" title="${t(`eng.${key}`)}"></span>`).join('')}</div>
-    <div class="legend-row legs" title="${esc(t('ex.sec'))}">${order.map((key) => `<button class="leg" data-act="sec" data-k="${key}" style="--c:${ENG_COLORS[key]}">${ico(ENG_ICON[key])}${t(`eng.${key}`)} ${fmtKm(parts[key])}</button>`).join('')}</div>
+    <div class="legend-row legs" title="${esc(t('ex.sec'))}">${order.map((key) => `<button class="leg" data-act="sec" data-k="${key}" style="--c:${ENG_COLORS[key]}"><i></i>${t(`eng.${key}`)} ${fmtKm(parts[key])}</button>`).join('')}</div>
     <div class="eng-tiles">
       <div class="cost tap info" data-act="cost" role="button" tabindex="0"><b>${fmtRange(mid * 0.7, mid * 1.5)}</b><span>${ico('coin')}${t('eng.cost')}</span></div>
       ${times.join('')}
     </div>
     ${costNote()}
-  </div>`;
+  </section>`;
 }
 
 function glanceHTML(f, conns) {
@@ -2222,7 +2492,7 @@ function glanceHTML(f, conns) {
       ${factHTML(conns.length, t('city.routes'), conns.length ? 'routes' : null, '', 'road')}
       ${factHTML(hosp == null ? '—' : fmtKm(hosp), t('city.hospital'), hospId ? 'hospital' : null, hospId ? `data-id="${hospId}"` : '', 'hospital')}
     </div>
-    ${planned.length ? `<p class="sub-head">${t('city.planned')}</p><div class="depts compact planned">${planned.map((d) => `<button class="chip" data-id="${d.properties.id}" style="border-color:${devColorOf(d.properties)}">${esc(t(`kind.${d.properties.kind}`))}</button>`).join('')}</div>` : ''}
+    ${planned.length ? `<h3>${t('city.planned')}</h3><div class="chips planned">${planned.map((d) => `<button class="chip" data-id="${d.properties.id}" style="--c:${devColorOf(d.properties)}"><i></i>${esc(t(`kind.${d.properties.kind}`))}</button>`).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -2289,7 +2559,7 @@ function onAct(x, f, el) {
   else if (act === 'speed') explainAt(x, act, `${t('ex.speed', { car: ENG[k].car })}${ENG[k].train ? ` ${t('ex.speedTrain', { train: ENG[k].train })}` : ''}`);
   else if (act === 'ferry') explainAt(x, act, t('ex.ferry'));
   else if (act === 'people') explainAt(x, act, t('ex.people'));
-  else if (act === 'routes') el.querySelector('.list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else if (act === 'routes') (el.querySelector('#conns') ?? el.querySelector('.list'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   else if (act === 'hospital') select(x.dataset.id);
 }
 
@@ -2316,8 +2586,15 @@ function addHighlightLayers() {
   map.addLayer({ ...lineL, id: 'sec-glow', source: 'sec', paint: { 'line-color': ['get', 'c'], 'line-width': 18, 'line-blur': 9, 'line-opacity': 0.7 } });
   map.addLayer({ ...lineL, id: 'sec-line', source: 'sec', paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
 }
+const SAT_INK = { '#14171C': '#ffffff', ...Object.fromEntries(Object.values(ROUTE_GROUPS).map((g) => [g.map, g.sat])) };
 function setHL(feats = [], color) {
-  map.getSource('hl')?.setData({ type: 'FeatureCollection', features: feats.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { category: f.properties.category, c: color ?? f.properties.c ?? CATS[f.properties.category]?.color ?? (devById.has(f.properties.id) ? devColorOf(f.properties) : null) ?? '#ffffff' } })) });
+  // Remembered, so a change of map style can redraw it in the right ink.
+  setHL.last = [feats, color];
+  const sat = state.base === 'satellite';
+  const inkOf = (c) => (sat ? SAT_INK[c] ?? c : c);
+  const ids = feats.filter((f) => f.geometry.type === 'LineString').map((f) => f.properties.id ?? f.properties.of).filter((v) => v != null);
+  if (state.selected == null) setDim(ids.length ? ids : null);
+  map.getSource('hl')?.setData({ type: 'FeatureCollection', features: feats.map((f) => ({ type: 'Feature', geometry: f.geometry, properties: { id: f.properties.id ?? f.properties.of ?? -1, category: f.properties.category, c: inkOf(color ?? f.properties.c ?? colorOf(f.properties) ?? (devById.has(f.properties.id) ? devColorOf(f.properties) : null) ?? '#14171C') } })) });
 }
 function fitFeats(feats, opts = {}) {
   const b = bboxOf(feats.flatMap((f) => flatCoords(f.geometry)));
@@ -2330,7 +2607,7 @@ function showSec(k, move = false) {
   secShown = k;
   const f = state.selected != null && byId?.get(state.selected);
   const runs = k && f?._secs?.[k];
-  map.getSource('sec')?.setData(runs ? { type: 'FeatureCollection', features: runs.map((c) => ({ type: 'Feature', properties: { c: ENG_COLORS[k] }, geometry: { type: 'LineString', coordinates: c } })) } : EMPTY);
+  map.getSource('sec')?.setData(runs ? { type: 'FeatureCollection', features: runs.map((c) => ({ type: 'Feature', properties: { c: secColor(k) }, geometry: { type: 'LineString', coordinates: c } })) } : EMPTY);
   document.querySelectorAll('#detail .leg').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
   if (runs && move) fitFeats(runs.map((c) => ({ geometry: { type: 'LineString', coordinates: c } })), { maxZoom: 13 });
 }
@@ -2353,7 +2630,7 @@ function zoomToggle() {
     const center = f ? (f.geometry.type === 'Point' ? f.geometry.coordinates : nearestPointOn(flatCoords(f.geometry), [map.getCenter().lng, map.getCenter().lat])) : map.getCenter();
     map.flyTo({ center, zoom: clamp(map.getZoom() + 2.5, 9.5, 12), pitch: state.terrain ? 45 : 0, padding: pad(), ...MOVE });
   } else {
-    fitView(HAITI_BOUNDS, { padding: pad(), pitch: state.terrain ? 38 : 0, bearing: 0, ...MOVE });
+    fitView(HAITI_BOUNDS, { padding: homePad(), pitch: state.terrain ? 38 : 0, bearing: 0, ...MOVE });
   }
 }
 
@@ -2365,92 +2642,42 @@ let numbers = null;
 let today = null;
 getJSON('data/today.json').then((d) => {
   today = d.routes;
-  const f = state.selected != null && byId?.get(state.selected);
-  if (f && today[f.properties.id] && !$('#detail .why')) select(f.properties.id);
+  refreshTimes();
 }).catch(() => {});
 getJSON('data/numbers.json').then((d) => {
   numbers = d;
-  if (state.page === 'numbers') renderPage('numbers', { move: false, keep: true });
+  refreshTimes();
 }).catch(() => {});
 
-function openPage(name) {
-  stopFly();
-  if (tour) endTour();
-  hideHintIfShown();
-  // Planning a trip while a route is open: start from that route's two end towns (swap ⇅ flips them).
-  if (name === 'trip' && state.selected != null && byId?.has(state.selected)) {
-    const ends = routeEnds(byId.get(state.selected));
-    if (ends) [state.trip.from, state.trip.to] = ends;
-  }
-  if (state.selected != null) {
-    closeSelection.saved = null;
-    clearSelection();
-  }
-  const hs = history.state ?? {};
-  if (hs.page === name && !hs.sel) return renderPage(name);
-  // A page opened from an item replaces it in the history; otherwise it is a new step.
-  const step = hs.dept ? { page: name, dept: hs.dept } : { page: name };
-  if (hs.sel) history.replaceState(step, '', location.href);
-  else history.pushState(step, '', location.href);
-  renderPage(name);
-}
-function closePage() {
-  if (history.state?.page) history.back();
-  else renderPage(null);
-}
-// Close whatever is open (item and/or page) and then run fn on the home view.
-function leaveToHome(fn) {
-  closeSelection.saved = null;
-  renderPage.saved = null;
-  const hs = history.state ?? {};
-  if (hs.sel || hs.page) {
-    leaveToHome.fn = fn;
-    history.back();
-  } else {
-    clearSelection();
-    renderPage(null);
-    fn();
-  }
-}
-function goDept(name) {
-  leaveToHome(() => {
-    if (state.tab !== 'plan') setTab('plan');
-    setDept(name);
-  });
+// Times and costs arrive a moment after the map: fill them in wherever they are on screen.
+function refreshTimes() {
+  if (!lines) return;
+  if (state.selected != null && lines.isRail(byId.get(state.selected) ?? { properties: {}, geometry: {} })) renderDetail(byId.get(state.selected));
+  else if (state.page === 'routes' || state.page === 'numbers') renderPage(state.page, { move: false });
+  else if (!state.page) renderHome();
 }
 
-function syncPage() {
+// Draw a page (null: none). Departments, lists and trips also mark the map.
+function renderPage(name, { move = true } = {}) {
   const box = $('#page');
-  if (!box) return;
-  box.hidden = !state.page || state.selected != null || !$('#results').hidden;
-  setFocus();
-}
-
-function renderPage(name, { move = true, keep = false } = {}) {
-  const box = $('#page');
-  if (!state.page && name) renderPage.saved = saveView();
   state.page = name;
-  setHL([]);
-  setToday(null);
-  if (!name) {
-    box.innerHTML = '';
-    if (renderPage.saved) map.flyTo({ ...MOVE, ...renderPage.saved });
-    renderPage.saved = null;
-    setTab(state.tab);
-    return;
-  }
-  const i = name.indexOf(':');
+  const i = (name ?? '').indexOf(':');
   const type = i < 0 ? name : name.slice(0, i);
   const key = i < 0 ? '' : name.slice(i + 1);
+  state.dept = type === 'dept' ? key : type === 'coll' ? key.split('@')[1] ?? null : null;
+  setHL([]);
+  setToday(null);
+  applyFilters();
+  applyDevFilters();
   const page = PAGES[type];
-  box.innerHTML = `<div class="detail-top page-top">${backBtn('pageBack')}</div>${page.html(key)}`;
-  box.querySelector('#pageBack').onclick = closePage;
-  if (state.collapsed) setCollapsed(false);
-  setTab(state.tab);
-  page.wire?.(box, key, move);
-  if (PHONE.matches && $('#panel').dataset.state === 'peek') setSheet('half');
-  if (!keep) $('#panelBody').scrollTop = 0;
+  box.innerHTML = page?.html?.(key) ?? '';
+  if (page) layoutForPad();
+  page?.mark?.(key);
+  page?.wire?.(box, key, move);
 }
+// The camera asks how wide the page is, so it has to be on screen before the map moves.
+const layoutForPad = () => (document.body.dataset.view = 'page');
+const closeBtn = () => `<button class="round-btn page-close" data-close aria-label="${t('tour.close')}" title="${t('tour.close')}">${ICONS.close}</button>`;
 
 // A long list inside a card shows its first few rows; "See all N" opens the rest in place (nothing is removed).
 function listMore(feats, n = 5) {
@@ -2486,18 +2713,13 @@ function whyHTML(f) {
   else if (shorter >= 15) reason = t('why.direct', { n: (r.km / r.crowKm).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
   else reason = t('why.same');
   const climb = r.topM >= 300 ? t('why.climb', { top: r.topM.toLocaleString(locale()), climb: r.climbM.toLocaleString(locale()) }) : '';
-  return `<div class="why">
-    <div class="profile-head"><h3>${t('why.title')}</h3></div>
-    <div class="compare">
-      <div class="cmp today"><span>${ico('car')}${t('trip.todayBy')}</span><b>${fmtMin(now)}</b><small>${fmtKm(r.km)}</small></div>
-      <div class="cmp-arrow" aria-hidden="true">→</div>
-      <div class="cmp plan"><span>${ico('train')}${t('trip.withPlan')}</span><b>${fmtMin(train)}</b><small>${fmtKm(p.km)} · ${t('why.carToo', { time: fmtMin(car) })}</small></div>
-    </div>
-    <p class="why-text">${shorter >= 5 ? `<b>${t('why.shorter', { n: shorter })}</b> ` : ''}${now > train ? `<b>${t('why.faster', { n: (now / train).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</b> ` : ''}${climb}</p>
-    <p class="why-text">${reason}</p>
-    <button class="btn" id="btnWhyToday">${ICONS.map} ${t('why.show')}</button>
-    <p class="source" style="margin:8px 0 0">${t('why.note')}</p>
-  </div>`;
+  return `<section class="block why"><h3>${t('route.time')}</h3>
+    ${lines.bars([{ cls: 'today', label: t('board.today'), h: now }, { cls: 'car', label: t('board.car'), h: car }, { cls: 'train', label: t('board.plan'), h: train }])}
+    ${now > train ? `<p class="gain">${t('route.saved', { time: fmtMin(now - train) })}</p>` : ''}
+    <p>${shorter >= 5 ? `${t('why.shorter', { n: shorter })} ` : ''}${climb} ${reason}</p>
+    <button class="text-btn" id="btnWhyToday">${t('why.show')}</button>
+    <p class="source">${t('why.note')}</p>
+  </section>`;
 }
 // Draw today's road for a corridor on the map (live OSRM route, the same dashed line as Plan a trip).
 async function showTodayRoad(f) {
@@ -2518,7 +2740,7 @@ async function showTodayRoad(f) {
 }
 
 // The same Back button everywhere: item cards, pages and departments.
-const backBtn = (id = 'detailClose') => `<button class="back-btn" id="${id}">${ICONS.back}<span>${t('btn.back')}</span></button>`;
+const backBtn = () => `<button class="back-btn" data-back>${ICONS.back}<span>${t('btn.back')}</span></button>`;
 
 // ---------- Lists ----------
 const ISLAND_RX = /vache|cayemite|tortue|gonave/;
@@ -2598,7 +2820,7 @@ function collText(key) {
 function collListHTML(key, feats) {
   // One type (e.g. Gold) is always split by department, so you see at once where it is found.
   const byDept = key.includes('~') ? feats.length > 0 : feats.length > 15;
-  if (!key.startsWith('g-') || key.includes('@') || !byDept) return `<ul class="list" style="margin-top:14px">${feats.map((f) => itemHTML(f)).join('')}</ul>`;
+  if (!key.startsWith('g-') || key.includes('@') || !byDept) return `<ul class="list">${feats.map((f) => itemHTML(f)).join('')}</ul>`;
   const by = new Map();
   for (const f of feats) {
     const d = f.properties.dept ?? '';
@@ -2606,7 +2828,7 @@ function collListHTML(key, feats) {
     by.get(d).push(f);
   }
   const names = [...by.keys()].sort((a, b) => (!a) - (!b) || a.localeCompare(b));
-  return names.map((d) => `<p class="sub-head" style="margin-top:14px">${esc(d || t('grp.noDept'))} · ${by.get(d).length}</p><ul class="list">${by.get(d).map((f) => itemHTML(f)).join('')}</ul>`).join('');
+  return names.map((d) => `<h3>${esc(d || t('grp.noDept'))} · ${by.get(d).length}</h3><ul class="list">${by.get(d).map((f) => itemHTML(f)).join('')}</ul>`).join('');
 }
 const PAGES = {
   coll: {
@@ -2618,24 +2840,28 @@ const PAGES = {
       const g = groupOf(k);
       const inDepts = k.includes('~') && !dept ? new Set(feats.map((f) => f.properties.dept).filter(Boolean)).size : 0;
       const types = g?.types && !k.includes('~') ? groupTypes(g, feats) : [];
-      return `${up ? `<p class="kicker">${esc(up)}</p>` : ''}<h2>${esc(title)}</h2>
-        <p class="sub">${t('coll.count', { n: feats.length })}${km ? ` · ${fmtKm(km)}` : ''}${inDepts ? ` · ${t('grp.inDepts', { n: inDepts })}` : ''}</p>
-        ${note ? `<p class="note">${esc(note)}</p>` : ''}
-        ${types.length > 1 ? `<p class="sub-head" style="margin-top:14px">${t('grp.types')}</p><div class="depts compact" id="typeChips">${types.map(([kind, n]) => `<button class="chip type-chip kind-chip" data-kind="${kind}" style="--c:${KIND_STYLE[kind]?.c ?? groupColor(g)}">${typeIco(g, kind)}${esc(t(`kind.${kind}`))}<small>${n}</small></button>`).join('')}</div>` : ''}
+      return `<header class="place-head">${headTop(title)}<h2>${esc(title)}</h2>
+        <p class="sub">${up ? `${esc(up)} · ` : ''}${t('coll.count', { n: feats.length })}${km ? ` · ${fmtKm(km)}` : ''}${inDepts ? ` · ${t('grp.inDepts', { n: inDepts })}` : ''}</p></header>
+        ${note ? `<p class="lead">${esc(note)}</p>` : ''}
+        ${types.length > 1 ? `<h3>${t('grp.types')}</h3><div class="chips" id="typeChips">${types.map(([kind, n]) => `<button class="chip type-chip kind-chip" data-kind="${kind}" style="--c:${KIND_STYLE[kind]?.c ?? groupColor(g)}">${typeIco(g, kind)}${esc(t(`kind.${kind}`))}<small>${n}</small></button>`).join('')}</div>` : ''}
         ${collListHTML(key, feats)}`;
     },
+    mark(key) {
+      const g = groupOf(key.split('@')[0]);
+      setHL(collSet(key), g && !g.types ? groupColor(g) : undefined);
+    },
     wire(box, key, move) {
-      const feats = collSet(key);
       const [k, dept] = key.split('@');
-      const g = groupOf(k);
-      setHL(feats, g && !g.types ? groupColor(g) : undefined);
-      if (move) fitFeats(feats);
+      if (move) fitFeats(collSet(key));
       box.querySelectorAll('.kind-chip').forEach((b) => (b.onclick = () => openPage(`coll:${k}~${b.dataset.kind}${dept ? `@${dept}` : ''}`)));
-      box.querySelectorAll('.item').forEach((b) => (b.onclick = () => select(itemId(b.dataset.id))));
     },
   },
+  routes: { html: routesHTML, wire: wireRoutes },
+  places: { html: placesHTML, wire: (box, key, move) => move && homeView() },
+  dept: { html: deptHTML, wire: wireDept },
   numbers: { html: numbersHTML, wire: wireNumbers },
-  trip: { html: tripHTML, wire: wireTrip },
+  trip: { html: tripHTML, wire: wireTrip, mark: () => $('#tripOut') && runTrip(false) },
+  dev: { wire: (box, key, move) => move && fitView(HAITI_BOUNDS, { padding: homePad(), pitch: state.terrain ? 30 : 0, bearing: 0, ...MOVE }) },
 };
 
 // ---------- Plan in numbers ----------
@@ -2650,7 +2876,7 @@ function routeMid(f) {
 }
 const numSort = { key: 'people', dir: -1 };
 function numbersHTML() {
-  if (!numbers) return `<h2>${t('num.title')}</h2><p class="note">${t('num.loading')}</p>`;
+  if (!numbers) return `<div class="page-head"><h2>${t('num.title')}</h2>${closeBtn()}</div><p class="note">${t('num.loading')}</p>`;
   const lines = plan.features.filter((f) => f.geometry.type === 'LineString' && ROAD_CATS.includes(f.properties.category));
   let mid = 0;
   const sec = { surface: 0, mountain: 0, viaduct: 0, tunnel: 0 };
@@ -2675,27 +2901,31 @@ function numbersHTML() {
   rows.sort((a, b) => (numSort.key === 'name' ? a.name.localeCompare(b.name) * -numSort.dir : (a[numSort.key] - b[numSort.key]) * numSort.dir));
   const between = lines.filter((f) => !f.properties.dept).reduce((s, f) => s + routeMid(f), 0);
   const col = (key, label) => `<th><button data-sort="${key}" class="${numSort.key === key ? 'on' : ''}">${label}${numSort.key === key ? (numSort.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
-  return `<h2>${t('num.title')}</h2>
-    <p class="sub">${t('num.sub')}</p>
-    <div class="eng" style="margin-top:14px">
-      <div class="eng-tiles">
-        <div class="cost"><b>${fmtRange(mid * 0.7, mid * 1.5)}</b><span>${ico('coin')}${t('num.cost')}</span></div>
-        <div><b>${fmtKm(natKm)}</b><span>${ico('train')}${t('num.nat')}</span></div>
-        <div><b>${fmtKm(localKm)}</b><span>${ico('road')}${t('num.local')}</span></div>
-      </div>
-      <p class="sub-head" style="margin-top:12px">${t('num.build')}</p>
-      <div class="bar">${order.map((k) => `<span style="--c:${ENG_COLORS[k]};width:${(sec[k] / secTot) * 100}%"></span>`).join('')}</div>
-      <div class="legend-row">${order.map((k) => `<span style="--c:${ENG_COLORS[k]}"><i></i>${t(`eng.${k}`)} ${fmtKm(sec[k])}</span>`).join('')}</div>
-      ${costNote('margin:0')}
+  const rings = plan.features.filter((f) => f.properties.category === 'ring');
+  const national = rings.filter((f) => f.properties.tier === 'national').length;
+  const fig = (b, label, coll) => `<button data-coll="${coll}"><b>${b}</b><span>${label}</span>${ICONS.chev}</button>`;
+  return `<div class="page-head"><h2>${t('num.title')}</h2>${closeBtn()}</div>
+    <p class="lead">${t('num.sub')}</p>
+    <div class="big-fig"><b>${fmtRange(mid * 0.7, mid * 1.5)}</b><span>${t('num.cost')}</span></div>
+    ${costNote()}
+    <h3>${t('num.network')}</h3>
+    <div class="figs">
+      ${fig(fmtKm(tot.corridor.km + tot.trunk.km), t('stat.rail'), 'trunks')}
+      ${fig(tot.corridor.count, `${esc(catLabel('corridor'))} · ${fmtKm(tot.corridor.km)}`, 'cat-corridor')}
+      ${fig(tot.trunk.count, `${esc(catLabel('trunk'))} · ${fmtKm(tot.trunk.km)}`, 'cat-trunk')}
+      ${fig(national, t('stat.rings', { n: rings.length - national }), 'rings')}
+      ${fig(tot.station.count, t('stat.stations'), 'stations')}
+      ${fig(4, t('stat.islands'), 'islands')}
     </div>
-    <p class="sub-head">${t('num.people')}</p>
-    <div class="eng-tiles two">
-      <div><b>${pct(cv.road10, cv.people)}</b><span>${ico('people')}${t('num.road10')}</span></div>
-      <div><b>${pct(cv.st5, cv.people)}</b><span>${ico('station')}${t('num.st5')}</span></div>
-    </div>
-    <p class="sub-head" style="margin-top:16px">${t('num.byType')}</p>
-    <ul class="list">${ROAD_CATS.map((k) => `<li><button class="item" data-coll="cat-${k}" style="--c:${CATS[k].color}"><span class="ico-c">${ico(CAT_ICON[k])}</span><span class="t"><b>${catLabel(k)}</b><small>${esc(catHint(k))}</small></span><span class="k">${tot[k].count} · ${fmtKm(tot[k].km)}</span></button></li>`).join('')}</ul>
-    <p class="sub-head" style="margin-top:16px">${t('num.depts')}</p>
+    <p class="note">${fmtKm(natKm)} ${t('num.nat')} · ${fmtKm(localKm)} ${t('num.local')}</p>
+    <h3>${t('num.people')}</h3>
+    ${[[cv.road10, 'num.road10'], [cv.st5, 'num.st5']].map(([v, k]) => `<div class="share"><b>${pct(v, cv.people)}</b><span class="share-line"><i style="width:${pct(v, cv.people)}"></i></span><span>${t(k)}</span></div>`).join('')}
+    <h3>${t('num.build')}</h3>
+    <div class="bar">${order.map((k) => `<span style="--c:${ENG_COLORS[k]};width:${(sec[k] / secTot) * 100}%"></span>`).join('')}</div>
+    <div class="legend-row">${order.map((k) => `<span style="--c:${ENG_COLORS[k]}"><i></i>${t(`eng.${k}`)} ${fmtKm(sec[k])}</span>`).join('')}</div>
+    <h3>${t('num.byType')}</h3>
+    <ul class="list">${ROAD_CATS.map((k) => `<li><button class="item" data-coll="cat-${k}" style="--c:${CATS[k].color}"><span class="ico-c">${ico(CAT_ICON[k])}</span><span class="t"><b>${catLabel(k)}</b><small>${esc(catHint(k))}</small></span><span class="k">${tot[k].count}<small>${fmtKm(tot[k].km)}</small></span></button></li>`).join('')}</ul>
+    <h3>${t('num.depts')}</h3>
     <p class="source" style="margin:0 0 6px">${t('num.deptHint')}</p>
     <div class="table-wrap"><table class="dept-table">
       <thead><tr>${col('name', t('num.col.dept'))}${col('people', t('num.col.people'))}${col('km', t('num.col.km'))}${col('cost', t('num.col.cost'))}${col('st', t('num.col.st'))}</tr></thead>
@@ -2704,16 +2934,16 @@ function numbersHTML() {
     </table></div>`;
 }
 function wireNumbers(box, key, move) {
-  if (move) fitView(HAITI_BOUNDS, { padding: pad(), pitch: state.terrain ? 30 : 0, bearing: 0, ...MOVE });
-  box.querySelectorAll('[data-coll]').forEach((b) => (b.onclick = () => openPage(`coll:${b.dataset.coll}`)));
+  if (move) homeView();
   box.querySelectorAll('[data-sort]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.sort;
     numSort.dir = numSort.key === k ? -numSort.dir : k === 'name' ? 1 : -1;
     numSort.key = k;
-    renderPage('numbers', { move: false, keep: true });
+    const at = $('#panelBody').scrollTop;
+    renderPage('numbers', { move: false });
+    $('#panelBody').scrollTop = at;
   }));
   box.querySelectorAll('tr[data-dept]').forEach((r) => {
-    r.onclick = () => goDept(r.dataset.dept);
     r.onkeydown = (e) => e.key === 'Enter' && goDept(r.dataset.dept);
   });
 }
@@ -2847,11 +3077,11 @@ function tripHTML() {
   const field = (id, label, val) => `<div class="combo"><span>${label}</span>
       <input id="${id}" type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="${t('trip.choose')}" value="${name(val)}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="${id}List">
       <ul class="combo-list" id="${id}List" role="listbox" hidden></ul></div>`;
-  return `<h2>${t('trip.title')}</h2>
-    <p class="sub">${t('trip.sub')}</p>
+  return `<div class="page-head"><h2>${t('trip.title')}</h2>${closeBtn()}</div>
+    <p class="lead">${t('trip.sub')}</p>
     <div class="trip-form">
       ${field('tripFrom', t('trip.from'), state.trip.from)}
-      <button class="icon-btn" id="tripSwap" title="${t('trip.swap')}" aria-label="${t('trip.swap')}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></button>
+      <button class="round-btn" id="tripSwap" title="${t('trip.swap')}" aria-label="${t('trip.swap')}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></button>
       ${field('tripTo', t('trip.to'), state.trip.to)}
     </div>
     <div id="tripOut"></div>`;
@@ -2948,7 +3178,7 @@ function runTrip(move) {
   if (!out) return;
   const { from, to } = state.trip;
   const ends = [from, to].filter(Boolean).map((id) => byId.get(id));
-  setHL(ends, '#ffffff');
+  setHL(ends, '#14171C');
   setToday(null);
   if (!from || !to) {
     out.innerHTML = '';
@@ -2978,23 +3208,29 @@ function runTrip(move) {
     via += ((parts.viaduct ?? 0) * l.km) / l.f.properties.km;
   }
   const ferry = legs.some((l) => l.f.properties.category === 'ferry');
-  out.innerHTML = `<div id="tripToday" class="compare-wrap"><p class="note">${t('trip.checking')}</p></div>
-    <div class="eng" style="margin-top:14px">
-      <div class="eng-tiles">
-        <div><b>${fmtMin(car)}</b><span>${ico('car')}${t('eng.car')}</span></div>
-        ${usesRail ? `<div><b>${fmtMin(train)}</b><span>${ico('train')}${t('trip.withTrain')}</span></div>` : ''}
-        <div><b>${fmtKm(km)}</b><span>${ico('ruler')}${t('fact.length')}</span></div>
-      </div>
-      ${tun > 0.5 || via > 0.5 ? `<p class="note" style="margin-top:4px">${t('trip.built', { tun: fmtKm(tun), via: fmtKm(via) })}</p>` : ''}
-      ${ferry ? `<p class="note" style="margin-top:4px">${t('trip.ferry')}</p>` : ''}
-      <p class="source" style="margin:8px 0 0">${t('trip.note')}</p>
-    </div>
-    <div class="actions" style="margin:-4px 0 16px"><button class="btn primary" id="tripFly">${ICONS.fly} ${t('btn.fly')}</button></div>
-    <p class="sub-head">${t('trip.steps')}</p>
-    <ul class="list">${legs.map((l) => itemHTML(l.f, fmtKm(l.km))).join('')}</ul>`;
-  out.querySelectorAll('.item').forEach((b) => (b.onclick = () => select(itemId(b.dataset.id))));
-  const pathFeats = r.steps.map((s) => ({ geometry: { type: 'LineString', coordinates: sliceLine(s.f, s.fwd ? s.d0 : s.d1, s.fwd ? s.d1 : s.d0) }, properties: { category: s.f.properties.category, c: '#ffffff' } }));
-  setHL([...pathFeats, ...ends], '#ffffff');
+  // The journey, leg by leg: which numbered route to take, and where to change.
+  const nameAt = (l, end) => {
+    if (!lines.isRail(l.f)) return null;
+    const piece = end ? l.pieces.at(-1) : l.pieces[0];
+    const d = lines.line(l.f).flip(end === piece.fwd ? piece.d1 : piece.d0);
+    const near = lines.line(l.f).stops.map((x) => [Math.abs(x.d - d), x]).sort((a, b) => a[0] - b[0])[0];
+    return near && near[0] < 4 ? near[1].name : null;
+  };
+  const cleanName = (id) => byId.get(id).properties.name.replace(/\s*\(.*\)$/, '');
+  const legMin = (l) => (l.f.properties.mode === RAIL_MODE ? l.km / ENG.rail.train : l.hrs);
+  out.innerHTML = `<section class="block"><h3>${t('route.time')}</h3><div id="tripToday"><p class="note">${t('trip.checking')}</p></div></section>
+    <section class="block"><h3>${t('trip.steps')}</h3>
+      <ol class="legs-list">${legs.map((l, i) => {
+        const rail = lines.isRail(l.f);
+        return `<li class="${rail ? 'rail' : 'road'}" style="--c:${colorOf(l.f.properties)}"><b class="leg-at">${esc(i ? nameAt(l, false) ?? nameAt(legs[i - 1], true) ?? '' : cleanName(from))}</b>
+          <button class="leg-row" data-item="${l.f.properties.id}">${rail ? lines.no(l.f.properties.id) : `<span class="ico-c">${ico(CAT_ICON[l.f.properties.category])}</span>`}<span class="t"><b>${esc(lines.title(l.f).text)}</b><small>${fmtMin(legMin(l))} · ${fmtKm(l.km)}</small></span>${ICONS.chev}</button></li>`;
+      }).join('')}<li class="last"><b class="leg-at">${esc(cleanName(to))}</b></li></ol>
+      <div class="actions"><button class="btn primary" id="tripFly">${ICONS.play} ${t('btn.fly')}</button></div>
+      ${tun > 0.5 || via > 0.5 ? `<p class="note">${t('trip.built', { tun: fmtKm(tun), via: fmtKm(via) })}</p>` : ''}
+      ${ferry ? `<p class="note">${t('trip.ferry')}</p>` : ''}
+      <p class="source">${t('trip.note')}</p></section>`;
+  const pathFeats = r.steps.map((s) => ({ geometry: { type: 'LineString', coordinates: sliceLine(s.f, s.fwd ? s.d0 : s.d1, s.fwd ? s.d1 : s.d0) }, properties: { category: s.f.properties.category, of: s.f.properties.id, c: colorOf(s.f.properties) } }));
+  setHL([...pathFeats, ...ends]);
   if (move) fitFeats(pathFeats);
   // The whole trip as one line, so the camera can fly it from start to finish.
   const coords = [];
@@ -3006,7 +3242,7 @@ function runTrip(move) {
     _bbox: bboxOf(coords),
   };
   out.querySelector('#tripFly').onclick = () => flyAlong(trip);
-  compareToday(byId.get(from), byId.get(to), usesRail ? train : car, usesRail);
+  compareToday(byId.get(from), byId.get(to), { car, train: usesRail ? train : null, km });
 }
 
 // ===========================================================================
@@ -3016,7 +3252,7 @@ const byName = (rx, cat) => plan.features.filter((f) => (!cat || f.properties.ca
 const TOUR = [
   () => {
     setHL(collSet('trunks'));
-    fitView(HAITI_BOUNDS, { padding: pad(), pitch: state.terrain ? 30 : 0, bearing: 0, ...MOVE, duration: 1800 });
+    fitView(HAITI_BOUNDS, { padding: homePad(), pitch: state.terrain ? 30 : 0, bearing: 0, ...MOVE, duration: 1800 });
   },
   () => {
     const ring = byName(/^Port-au-Prince Périphérique/, 'ring');
@@ -3036,39 +3272,23 @@ const TOUR = [
   },
   () => {
     setHL([]);
-    state.devThemes = new Set(['energy', 'water', 'agri', 'housing']);
-    state.devStatus = new Set(['proposed', 'potential']);
+    tour.dev = true;
     applyDevFilters();
-    renderDevPanel();
     map.flyTo({ center: [-72.55, 19.2], zoom: 9.4, pitch: state.terrain ? 40 : 0, bearing: 0, padding: pad(), ...MOVE, duration: 2200 });
   },
   () => {
-    tourRestoreDev();
     setHL([]);
-    fitView(HAITI_BOUNDS, { padding: pad(), pitch: state.terrain ? 30 : 0, bearing: 0, ...MOVE, duration: 2000 });
+    fitView(HAITI_BOUNDS, { padding: homePad(), pitch: state.terrain ? 30 : 0, bearing: 0, ...MOVE, duration: 2000 });
   },
 ];
 function startTour() {
-  hideHint();
   const begin = () => {
-    tour = { i: 0, devThemes: new Set(state.devThemes), devStatus: new Set(state.devStatus), collapsed: state.collapsed };
-    if (state.dept) setDept(null, { move: false });
-    if (PHONE.matches) {
-      setSheet('peek');
-      $('#panel').classList.add('collapsed'); // hidden for the tour without changing the saved preference
-      $('#openPanel').hidden = true;
-    }
+    tour = { i: 0, dev: false };
+    document.body.classList.add('touring');
     showStep(0);
   };
-  if (state.selected != null || state.page) leaveToHome(begin);
-  else begin();
-}
-function tourRestoreDev() {
-  if (!tour) return;
-  state.devThemes = new Set(tour.devThemes);
-  state.devStatus = new Set(tour.devStatus);
-  applyDevFilters();
-  renderDevPanel();
+  if (state.page || state.selected != null) goHome();
+  begin();
 }
 function showStep(i) {
   tour.i = i;
@@ -3076,66 +3296,34 @@ function showStep(i) {
   const box = $('#tour');
   const last = i === n - 1;
   const railKm = plan.features.filter((f) => ['corridor', 'trunk'].includes(f.properties.category)).reduce((s, f) => s + f.properties.km, 0);
-  box.innerHTML = `<div class="tour-top"><span class="tour-step">${i + 1} / ${n}</span><button class="icon-btn" id="tourX" aria-label="${t('tour.close')}">${ICONS.close}</button></div>
+  box.innerHTML = `<div class="tour-top"><span class="tour-step">${i + 1} / ${n}</span><button class="round-btn" id="tourX" aria-label="${t('tour.close')}">${ICONS.close}</button></div>
     <h3>${t(`tour.${i + 1}.t`)}</h3>
     <p>${t(`tour.${i + 1}.p`, { km: fmtKm(railKm) })}</p>
     <div class="tour-dots">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
     ${last ? `<div class="tour-btns wrap"><button class="btn primary" id="tourTrip">${ICONS.route} ${t('btn.trip')}</button><button class="btn" id="tourNum">${t('btn.numbers')}</button></div>` : ''}
     <div class="tour-btns">${i ? `<button class="btn" id="tourPrev">${t('tour.prev')}</button>` : '<span></span>'}<button class="btn ${last ? '' : 'primary'}" id="tourNext">${t(last ? 'tour.done' : 'tour.next')}</button></div>`;
   box.hidden = false;
-  box.querySelector('#tourX').onclick = endTour;
+  const finish = () => (endTour(), homeView());
+  box.querySelector('#tourX').onclick = finish;
   box.querySelector('#tourPrev')?.addEventListener('click', () => showStep(i - 1));
-  box.querySelector('#tourNext').onclick = () => (last ? endTour() : showStep(i + 1));
+  box.querySelector('#tourNext').onclick = () => (last ? finish() : showStep(i + 1));
   box.querySelector('#tourTrip')?.addEventListener('click', () => (endTour(), openPage('trip')));
   box.querySelector('#tourNum')?.addEventListener('click', () => (endTour(), openPage('numbers')));
-  if (!changeLang.busy) TOUR[i]();
+  if (changeLang.busy) return;
+  tour.dev = false;
+  applyDevFilters();
+  TOUR[i]();
 }
 function endTour() {
   if (!tour) return;
-  tourRestoreDev();
-  setHL([]);
-  const { collapsed } = tour;
   tour = null;
+  setHL([]);
+  applyDevFilters();
+  document.body.classList.remove('touring');
   $('#tour').hidden = true;
-  if (PHONE.matches) {
-    $('#panel').classList.toggle('collapsed', collapsed);
-    $('#openPanel').hidden = !collapsed;
-    if (!collapsed) setSheet('peek');
-  }
 }
 
-function maybeShowHint(again = false) {
-  let seen = false;
-  try {
-    seen = localStorage.getItem('hintSeen') === '1';
-  } catch {
-    /* storage unavailable */
-  }
-  if ((seen && !again) || tour || state.selected != null || state.page) return;
-  const box = $('#tour');
-  box.innerHTML = `<div class="tour-top"><span class="tour-step">${t('hint.t')}</span><button class="icon-btn" id="hintX" aria-label="${t('tour.close')}">${ICONS.close}</button></div>
-    <p>${t('hint.p')}${PHONE.matches ? ` ${t('hint.pPhone')}` : ''}</p>
-    <div class="tour-btns"><button class="btn" id="hintOk">${t('hint.ok')}</button><button class="btn primary" id="hintTour">${t('hint.tour')}</button></div>`;
-  box.hidden = false;
-  box.classList.add('hint');
-  box.querySelector('#hintX').onclick = hideHint;
-  box.querySelector('#hintOk').onclick = hideHint;
-  box.querySelector('#hintTour').onclick = startTour;
-}
-function hideHint() {
-  const box = $('#tour');
-  box.classList.remove('hint');
-  if (!tour) box.hidden = true;
-  try {
-    localStorage.setItem('hintSeen', '1');
-  } catch {
-    /* storage unavailable */
-  }
-}
 
-function hideHintIfShown() {
-  if ($('#tour')?.classList.contains('hint')) hideHint();
-}
 
 // MapLibre's fitBounds adds the map's own padding (left over from earlier eased moves) to the padding it is
 // given, which can exceed a phone screen. Drop the map's padding first without moving the view, then fit.
@@ -3147,8 +3335,11 @@ function clearPadding() {
   map.jumpTo({ center: map.unproject([c.clientWidth / 2, c.clientHeight / 2]), padding: NO_PAD });
 }
 function fitView(bounds, opts) {
+  if (typeof stopCap3dRide === 'function') stopCap3dRide();
   clearPadding();
-  if (safeCam(bounds, { padding: opts.padding })) map.fitBounds(bounds, opts);
+  const { maxZoom, ...move } = opts;
+  const cam = safeCam(bounds, { padding: opts.padding, bearing: opts.bearing, ...(maxZoom ? { maxZoom } : {}) });
+  if (cam) map.easeTo({ ...move, center: new maplibregl.LngLatBounds(bounds).getCenter(), zoom: cam.zoom - (opts.pitch ? 0.12 : 0) }); // see fitFeature
 }
 // MapLibre 5 throws (instead of returning nothing) when the padding leaves no room; retry without the
 // map's leftover padding, and give up quietly if it still does not fit.
@@ -3172,7 +3363,7 @@ const todayCache = new Map();
 function setToday(geom) {
   map.getSource('today')?.setData(geom ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: geom }] } : EMPTY);
 }
-async function compareToday(fromF, toF, planHrs, usesRail) {
+async function compareToday(fromF, toF, { car, train, km }) {
   const key = `${fromF.properties.id}-${toF.properties.id}`;
   const box = () => (state.trip.from === fromF.properties.id && state.trip.to === toF.properties.id ? $('#tripToday') : null);
   let r = todayCache.get(key);
@@ -3188,21 +3379,21 @@ async function compareToday(fromF, toF, planHrs, usesRail) {
       r = { hrs: j.routes[0].duration / 3600, km: j.routes[0].distance / 1000, geom: j.routes[0].geometry };
       todayCache.set(key, r);
     } catch {
-      box()?.remove();
-      return;
+      r = null; // today's road is unknown: show the plan alone
     }
   }
   const el = box();
   if (!el) return;
-  const gain = r.hrs - planHrs;
-  el.innerHTML = `<div class="compare">
-      <div class="cmp today"><span>${ico('car')}${t('trip.todayBy')}</span><b>${fmtMin(r.hrs)}</b><small>${fmtKm(r.km)}</small></div>
-      <div class="cmp-arrow" aria-hidden="true">→</div>
-      <div class="cmp plan"><span>${ico(usesRail ? 'train' : 'car')}${t('trip.withPlan')}</span><b>${fmtMin(planHrs)}</b><small>${t(usesRail ? 'trip.withTrain' : 'eng.car')}</small></div>
-    </div>
-    ${gain > 0.15 ? `<p class="cmp-gain">${t('trip.faster', { time: fmtMin(gain) })}</p>` : ''}
-    <p class="source" style="margin:6px 0 0">${t('trip.todayNote')}</p>`;
-  setToday(r.geom);
+  const best = train ?? car;
+  const gain = r ? r.hrs - best : 0;
+  el.innerHTML = `${lines.bars([
+    ...(r ? [{ cls: 'today', label: t('board.today'), h: r.hrs }] : []),
+    { cls: 'car', label: t('board.car'), h: car },
+    ...(train ? [{ cls: 'train', label: t('board.plan'), h: train }] : []),
+  ])}
+    ${gain > 0.15 ? `<p class="gain">${t('route.saved', { time: fmtMin(gain) })}</p>` : ''}
+    <p class="source">${fmtKm(km)}${r ? `. ${t('trip.todayNote')}` : ''}</p>`;
+  if (r) setToday(r.geom);
 }
 
 // ===========================================================================
@@ -3298,6 +3489,16 @@ async function loadQuakes() {
   }
 }
 
+// Storms and earthquakes: all of Haiti in the free part of the map, between the page and the layers panel.
+function hazView() {
+  const p = homePad();
+  const panel = $('#layersPanel');
+  if (!PHONE.matches && !panel.hidden) {
+    const right = window.innerWidth - panel.getBoundingClientRect().left + 92; // room for the names at the border
+    if (window.innerWidth - p.left - right > 260) p.right = right; // on a narrow window nothing would be left between them
+  }
+  fitView(HAITI_BOUNDS, { padding: p, pitch: 0, bearing: 0, ...MOVE });
+}
 async function toggleHaz(k) {
   state.haz[k] = !state.haz[k];
   const on = state.haz[k];
@@ -3305,14 +3506,16 @@ async function toggleHaz(k) {
   renderHazards();
   if (k === 'storms') {
     if (on) {
+      hazView(); // at once, not after the list has come in
       await loadStorms();
       loadLiveStorms();
-      // Storm tracks make sense from a little higher up.
-      if (map.getZoom() > 6.2) fitView([[-80, 14.5], [-66, 23.5]], { padding: pad(), pitch: 0, bearing: 0, ...MOVE });
     }
     vis(['haz-storms', 'haz-live-cone', 'haz-live-track']);
   } else {
-    if (on) await loadQuakes();
+    if (on) {
+      if (map.getZoom() < 9) hazView(); // someone looking at one town stays there
+      await loadQuakes();
+    }
     vis(['haz-quakes', 'haz-quake-labels']);
   }
   renderHazards();
@@ -3343,23 +3546,12 @@ function renderHazards() {
   $('#hazNote').innerHTML = notes.join('');
 }
 
-function selectHaz(id, { move = true } = {}) {
-  if (tour) endTour();
-  const f = hazById.get(id);
-  stopFly();
-  clearSelection();
-  state.selected = id;
+function markHaz(f) {
+  const { id } = f.properties;
   const isPt = f.geometry.type === 'Point';
   map.setFilter('haz-sel-pt', ['==', ['get', 'id'], isPt ? id : '']);
   map.setFilter('haz-sel-line', ['==', ['get', 'id'], isPt ? '' : id]);
-  if (state.collapsed) setCollapsed(false);
-  $('#search').value = '';
-  $('#results').hidden = true;
-  setTab(state.tab);
   renderHazDetail(f);
-  if (PHONE.matches && $('#panel').dataset.state === 'peek') setSheet('half');
-  openedPage();
-  if (move) requestAnimationFrame(() => (isPt ? fitFeature(f, { zoom: Math.max(map.getZoom(), 8.5) }) : fitFeature(f, { whole: true })));
 }
 
 function renderHazDetail(f) {
@@ -3371,9 +3563,8 @@ function renderHazDetail(f) {
     ? [[stormCat(p.cat), t('haz.catNear'), 'storm'], [p.wind ? `${Math.round(p.wind * 1.852)} km/h` : '—', t('haz.windNear'), 'wind'], [`${p.km} km`, t('haz.closest'), 'ruler']]
     : [[`M ${p.mag.toFixed(1)}`, t('haz.mag'), 'quake'], [`${Math.round(p.depth)} km`, t('haz.depth'), 'depth'], [String(p.yr), t('haz.date'), 'calendar']];
   el.innerHTML = `
-    <div class="detail-top">${backBtn()}<span class="pill" style="--c:${color}">${ico(storm ? 'storm' : 'quake')}${t(storm ? 'haz.storm' : 'haz.quake')}</span></div>
-    <h2>${esc(storm ? `${p.name || t('haz.unnamed')} ${p.year}` : `M ${p.mag.toFixed(1)} · ${p.yr}`)}</h2>
-    <p class="sub">${esc(storm ? `${t('haz.when')}: ${fmtDate(p.date)}` : `${fmtDate(p.time)}${p.place ? ` · ${p.place}` : ''}`)}</p>
+    <header class="place-head">${headTop(t(storm ? 'haz.storm' : 'haz.quake'))}<h2>${esc(storm ? `${p.name || t('haz.unnamed')} ${p.year}` : `M ${p.mag.toFixed(1)} · ${p.yr}`)}</h2>
+    <p class="sub" style="--c:${color}"><span class="ico-c">${ico(storm ? 'storm' : 'quake')}</span>${esc(storm ? `${t('haz.when')}: ${fmtDate(p.date)}` : `${fmtDate(p.time)}${p.place ? ` · ${p.place}` : ''}`)}</p></header>
     <div class="facts">${facts.map(([v, k, i]) => factHTML(v, k, null, '', i)).join('')}</div>
     <div class="actions">
       <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
@@ -3381,8 +3572,6 @@ function renderHazDetail(f) {
     </div>
     <p class="note">${t(storm ? 'haz.stormNote' : 'haz.quakeNote')}</p>
     <p class="source" style="margin-top:10px">${storm ? 'NOAA NCEI IBTrACS v04r01' : 'USGS ComCat'}</p>`;
-  el.hidden = false;
-  el.querySelector('#detailClose').onclick = closeSelection;
   el.querySelector('#btnZoom').onclick = () => (showMap(), fitFeature(f, f.geometry.type === 'Point' ? { zoom: 10 } : { whole: true }));
 }
 
@@ -3393,8 +3582,8 @@ function renderHazDetail(f) {
 function panelResize() {
   if (PHONE.matches) return;
   const root = document.documentElement;
-  const MIN = 340;
-  const max = () => window.innerWidth - 24;
+  const MIN = 380;
+  const max = () => window.innerWidth - 80;
   const setW = (w, save) => {
     const v = Math.round(clamp(w, MIN, max()));
     root.style.setProperty('--panel-w', `${v}px`);
@@ -3417,7 +3606,6 @@ function panelResize() {
   grip.className = 'panel-resizer';
   grip.title = t('panel.resize');
   $('#panel').appendChild(grip);
-  $('#edgeTab').title = `${$('#edgeTab').title} · ${t('panel.resize')}`;
   for (const el of [grip, $('#edgeTab')]) {
     el.addEventListener('pointerdown', (e) => {
       if (state.collapsed || e.button !== 0) return;
@@ -3447,13 +3635,13 @@ function panelResize() {
       el.addEventListener('pointercancel', up);
     });
   }
-  grip.addEventListener('dblclick', () => setW(380, true));
-  window.addEventListener('resize', () => setW($('#panel').getBoundingClientRect().width, false));
+  grip.addEventListener('dblclick', () => setW(460, true));
+  window.addEventListener('resize', () => root.style.getPropertyValue('--panel-w') && setW(parseFloat(root.style.getPropertyValue('--panel-w')), false));
 }
 
 // Phones: before moving the camera to something, lower a high panel so the map is actually visible.
 function showMap() {
-  if (PHONE.matches && ['tall', 'full'].includes($('#panel').dataset.state)) setSheet('peek');
+  if (PHONE.matches && $('#panel').dataset.state === 'full') setSheet('half');
 }
 
 // The towns at a route's two ends (nearest city or town within 25 km of each end), for Plan a trip.
@@ -3520,7 +3708,7 @@ function addKindBadge(name, { c, c2, sym, shape }) {
   ctx.setLineDash([]);
   if (sym) {
     ctx.fillStyle = '#0d1117';
-    ctx.font = '800 24px Inter, system-ui, sans-serif';
+    ctx.font = '800 24px Archivo, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(sym, S / 2, S / 2 + 1);
@@ -3538,7 +3726,7 @@ function addBadge(name, iconKey, fill, fg, dashed = false, text = null) {
   ctx.fillStyle = fill;
   ctx.fill();
   ctx.lineWidth = 4;
-  ctx.strokeStyle = fill === '#0d1117' ? fg : '#0d1117';
+  ctx.strokeStyle = fill === '#ffffff' ? fg : '#ffffff';
   // Potential (identified by the government or a study): a dashed ring, so it never reads as built or proposed.
   if (dashed) ctx.setLineDash([7, 5]);
   ctx.stroke();
@@ -3546,7 +3734,7 @@ function addBadge(name, iconKey, fill, fg, dashed = false, text = null) {
   if (text) {
     // A chemical symbol instead of a drawn icon (minerals).
     ctx.fillStyle = fg;
-    ctx.font = `700 ${text.length > 1 ? 24 : 28}px Inter, system-ui, sans-serif`;
+    ctx.font = `700 ${text.length > 1 ? 24 : 28}px Archivo, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, S / 2, S / 2 + 1);
@@ -3577,16 +3765,48 @@ function addBadge(name, iconKey, fill, fg, dashed = false, text = null) {
   ctx.restore();
   map.addImage(name, ctx.getImageData(0, 0, S, S), { pixelRatio: 2.5 });
 }
+// The route numbers, riding on their lines: the same plate, in the same colour, as in the pages.
+function addRouteBadges() {
+  const feats = lines.rail().map((f) => {
+    const n = String(f.properties.id);
+    const cv = document.createElement('canvas');
+    const w = 20 + n.length * 17, h = 38;
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.roundRect(0, 0, w, h, 11); ctx.fill();
+    ctx.fillStyle = routeColor(n);
+    ctx.beginPath(); ctx.roundRect(3.5, 3.5, w - 7, h - 7, 8); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 25px Archivo, "Helvetica Neue", Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(n, w / 2, h / 2 + 1.5);
+    map.addImage(`no-${n}`, ctx.getImageData(0, 0, w, h), { pixelRatio: 2 });
+    const { id, category, dept } = f.properties;
+    return { type: 'Feature', properties: { id, category, dept, tier: 'national' }, geometry: { type: 'Point', coordinates: along(f.geometry.coordinates, f._cum, f._cum.at(-1) * (BADGE_AT[id] ?? 0.5)) } };
+  });
+  map.addSource('route-badges', { type: 'geojson', data: { type: 'FeatureCollection', features: feats } });
+  map.addLayer({ id: 'route-badges', type: 'symbol', source: 'route-badges', maxzoom: 9.6, layout: { 'icon-image': ['concat', 'no-', ['get', 'id']], 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 5.8, 0.6, 7.4, 0.95, 9, 1.1] } });
+  // Close up, one number in the middle of a route is rarely in view, so the number repeats along the line.
+  map.addLayer({ id: 'route-badges-near', type: 'symbol', source: 'plan', minzoom: 9.6, filter: ['all', isLine, ['==', ['get', 'mode'], RAIL_MODE]], layout: { 'symbol-placement': 'line', 'symbol-spacing': 420, 'icon-image': ['concat', 'no-', ['get', 'id']], 'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport', 'icon-size': 1.1, 'icon-padding': 40 } });
+}
+// Where along its line a number sits, when the middle is crowded.
+const BADGE_AT = { 2: 0.6, 4: 0.7, 35: 0.3, 47: 0.36 };
 const isLight = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62;
+};
+// A colour dark enough to draw an icon with on white.
+const deep = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.6)).join(',')})`;
 };
 function addIconLayers() {
   for (const k of ['station', 'terminal', 'site', 'toll', 'rivercross']) addBadge(`pi-${k}`, CAT_ICON[k], CATS[k].color, isLight(CATS[k].color) ? '#0d1117' : '#ffffff');
   for (const [k, c] of Object.entries(DEV_THEMES)) {
     addBadge(`dp-${k}`, THEME_ICON[k], c, isLight(c) ? '#0d1117' : '#ffffff');
-    addBadge(`de-${k}`, THEME_ICON[k], '#0d1117', c);
-    addBadge(`dv-${k}`, THEME_ICON[k], '#0d1117', c, true);
+    addBadge(`de-${k}`, THEME_ICON[k], '#ffffff', deep(c));
+    addBadge(`dv-${k}`, THEME_ICON[k], '#ffffff', deep(c), true);
   }
   for (const [k, v] of Object.entries(KIND_STYLE)) addKindBadge(`dk-${k}`, v);
   const size = PHONE.matches ? 1.15 : 1;
@@ -3614,7 +3834,11 @@ function addModels() {
   map.addLayer({ id: 'flow-national', type: 'line', source: 'plan', minzoom: 6.5, filter: ['all', isLine, tierIs('national'), inCats(['corridor', 'trunk', 'ring'])], paint: { 'line-color': '#ffffff', 'line-opacity': 0.32, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 12, 2], 'line-dasharray': [0, 4, 3] } }, 'sel-glow');
   animate3D();
   map.on('moveend', maybeLoadModels);
+  map.on('moveend', maybeLoadCap3d);
+  map.on('move', refreshCap3dTel);
+  map.on('idle', refreshCap3dTel);
   maybeLoadModels();
+  maybeLoadCap3d();
 }
 
 // Today's buildings, nationwide: every building mapped in Haiti (OpenStreetMap, Google and Microsoft, gathered by
@@ -3678,7 +3902,7 @@ function maybeLoadReal() {
   if (maybeLoadReal.started || !state.terrain || !BLD.getTile || map.getZoom() < (PHONE.matches ? 16.2 : 16) - 0.4) return;
   maybeLoadReal.started = true;
   map.off('zoom', maybeLoadReal);
-  import('./buildings3d.js?v=20261117l')
+  import('./buildings3d.js?v=20261221g')
     .then((m) => {
       realBld = m.addBuildings3D(map, { getTile: BLD.getTile, before: 'st-road-names', phone: PHONE.matches, roofPhoto: BLD.roofPhoto });
       // The blocks stop where the drawn buildings take over. A clean switch, not a fade: half-transparent blocks
@@ -3769,7 +3993,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261117l')
+  import('./models3d.js?v=20261221g')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -3778,6 +4002,169 @@ function maybeLoadModels() {
     })
     .catch((e) => console.warn('3D models not loaded:', e));
 }
+
+// ---------------------------------------------------------------------------
+// Close-up 3D of route 41's main bridge (cap3d.js). It loads on a tap, or when you zoom in on the bridge.
+// ---------------------------------------------------------------------------
+var cap3d = null;
+var cap3dPromise = null;
+var cap3dLastTel = null;
+var cap3dSpot = null;
+var cap3dTelTimer = 0;
+var cap3dArrived = false; // the camera has reached the bridge since the last tap
+var cap3dAsk = 0; // the latest tap wins
+
+const nearBridge41 = () => {
+  const c = map.getCenter();
+  return Math.abs(c.lng + 72.1752) < 0.06 && Math.abs(c.lat - 19.5917) < 0.06;
+};
+function ensureCap3d() {
+  if (cap3d) return Promise.resolve(cap3d);
+  const r41 = plan?.features.find((f) => f.properties.id === 41);
+  if (!r41) return Promise.resolve(null);
+  cap3dPromise ??= import('./cap3d.js?v=20261221g')
+    .then((m) => (cap3d = m.addCapCorridor3D(map, {
+      route41: r41,
+      markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,
+      sideShift: () => leftCover() / 2,
+      phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    })))
+    .catch((e) => {
+      console.warn('3D bridge not loaded:', e);
+      cap3dPromise = null;
+      return null;
+    });
+  return cap3dPromise;
+}
+function maybeLoadCap3d() {
+  if (!cap3d && !cap3dPromise && plan && map.getZoom() >= 14 && nearBridge41()) ensureCap3d();
+  // Leaving the bridge puts its buttons away.
+  if ($('#cap3dBar').hidden || cap3d?.riding) return;
+  const here = nearBridge41() && map.getZoom() >= 12.5;
+  if (here) cap3dArrived = true;
+  else if (cap3dArrived) closeCap3d();
+}
+function closeCap3d() {
+  cap3dAsk++;
+  stopCap3dRide();
+  clearInterval(cap3dTelTimer);
+  cap3dSpot = null;
+  document.body.classList.remove('in3d');
+  map.setLayoutProperty('route-badges-near', 'visibility', 'visible');
+  returnPhoto();
+  $('#cap3dBar').hidden = true;
+  $('#cap3dTel').hidden = true;
+}
+function cap3dNote(key) {
+  cap3dLastTel = null;
+  const el = $('#cap3dTel');
+  el.textContent = t(key);
+  el.dataset.note = key;
+  el.hidden = false;
+}
+
+function renderCap3dTel(tel) {
+  cap3dLastTel = tel;
+  const el = $('#cap3dTel');
+  if (!el) return;
+  delete el.dataset.note;
+  if (!tel) { el.hidden = true; return; }
+  const slope = tel.slope.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  el.textContent = t(`cap3d.tel.${tel.kind}`, {
+    m: Math.round(tel.metric),
+    deck: Math.round(tel.deck ?? tel.metric),
+    ground: Math.round(tel.ground ?? 0),
+    slope,
+  });
+  el.hidden = false;
+}
+
+function syncCap3dBarText() {
+  const rideBtn = $('#cap3dRideBtn');
+  if (rideBtn) {
+    const on = !!cap3d?.riding;
+    rideBtn.textContent = t(on ? 'cap3d.stop' : 'cap3d.ride');
+    rideBtn.classList.toggle('riding', on);
+  }
+  document.querySelectorAll('#cap3dBar [data-cap3d]').forEach((b) => {
+    const spot = b.dataset.cap3d;
+    if (spot !== 'ride') b.hidden = !CAP3D_ACTIVE[spot];
+    b.classList.toggle('active', spot === cap3dSpot);
+  });
+  if ($('#cap3dBar')?.hidden) return;
+  const note = $('#cap3dTel').dataset.note;
+  if (note) cap3dNote(note);
+  else if (cap3dLastTel) renderCap3dTel(cap3dLastTel);
+}
+
+var lastTelTs = 0;
+function refreshCap3dTel() {
+  if (cap3d?.state !== 'ready' || $('#cap3dBar')?.hidden || cap3d.riding || $('#cap3dTel').dataset.note) return;
+  const now = performance.now();
+  if (now - lastTelTs < 120) return;
+  lastTelTs = now;
+  renderCap3dTel(cap3d.telemetryAtCenter());
+}
+
+function stopCap3dRide() {
+  if (!cap3d?.riding && cap3dSpot !== 'ride') return;
+  cap3d?.stopRide();
+  if (cap3dSpot === 'ride') cap3dSpot = null;
+  syncCap3dBarText();
+}
+
+async function openCap3d(spot) {
+  if (spot !== 'ride' && !CAP3D_ACTIVE[spot]) return;
+  if (spot === 'ride' && cap3d?.riding) { stopCap3dRide(); return; }
+  stopFly();
+  orbit3D.stop?.();
+  if (!state.terrain) toggleTerrain();
+  lendPhoto();
+  document.body.classList.add('in3d');
+  map.setLayoutProperty('route-badges-near', 'visibility', 'none'); // no number plates standing on the bridge deck
+  const ask = ++cap3dAsk;
+  cap3dArrived = false;
+  cap3dSpot = spot;
+  $('#cap3dBar').hidden = false;
+  cap3dNote('cap3d.loading'); // say so at once; slow phones may need a few seconds
+  syncCap3dBarText();
+  // Set off straight away, so the ground there loads at the same time as the bridge.
+  if (!nearBridge41() || map.getZoom() < 14) map.flyTo({ center: [-72.1752, 19.5917], zoom: PHONE.matches ? 15.2 : 15.8, pitch: 60, bearing: 315, duration: 2200, essential: true });
+  const api = await ensureCap3d();
+  await api?.load();
+  if (api?.state === 'ready') {
+    const train = api.loadTrain(); // also tries again if the train failed earlier
+    if (spot === 'ride') await train;
+  }
+  if (ask !== cap3dAsk) return; // closed, or another button tapped meanwhile
+  if (api?.state !== 'ready' || (spot === 'ride' && !api.trainReady)) {
+    cap3dSpot = null;
+    syncCap3dBarText();
+    cap3dNote('cap3d.failed');
+    return;
+  }
+  delete $('#cap3dTel').dataset.note;
+  clearInterval(cap3dTelTimer);
+  cap3dTelTimer = setInterval(refreshCap3dTel, 600);
+  if (spot === 'ride') {
+    api.startRide({
+      onTelemetry: renderCap3dTel,
+      onEnd: () => openCap3d('viaduct'),
+    });
+    syncCap3dBarText();
+    return;
+  }
+  renderCap3dTel(api.jump(spot));
+}
+
+document.querySelectorAll('#cap3dBar [data-cap3d]').forEach((b) => {
+  b.addEventListener('click', () => openCap3d(b.dataset.cap3d));
+});
+$('#cap3dClose')?.addEventListener('click', closeCap3d);
+// Any MapLibre navigation / zoom / compass / reset control click stops the train ride
+document.addEventListener('click', (e) => {
+  if (cap3d?.riding && e.target.closest('.maplibregl-ctrl-group')) stopCap3dRide();
+}, true);
 
 // Flow pulses along the national routes (slow, and off for reduced motion). Each step restyles the line, and
 // that makes the whole map redraw 60 times a second for as long as the steps keep coming. So the pulses run
@@ -3813,6 +4200,8 @@ function animate3D() {
 function orbit3D(f) {
   showMap();
   stopFly();
+  lendPhoto();
+  if (PHONE.matches) setSheet('peek');
   const g = f.geometry;
   const center = g.type === 'Point' ? g.coordinates : [(f._bbox[0] + f._bbox[2]) / 2, (f._bbox[1] + f._bbox[3]) / 2];
   const big = ['airportHub', 'airportNew'].includes(f.properties.kind);
@@ -3820,6 +4209,8 @@ function orbit3D(f) {
   clearPadding();
   modelPlaces ??= plan ? resolveModelPlaces() : null;
   const site = modelView(f);
+  // The flight keeps the ground height it starts with. Starting over a mountain, it would circle far above the place.
+  if (map.getTerrain()) map.jumpTo({ elevation: map.queryTerrainElevation(site?.center ?? center) ?? 0 });
   map.flyTo({ center: site?.center ?? center, zoom: site?.zoom ?? (big ? 14 : 15), pitch: site?.pitch ?? 62, bearing: site?.bearing ?? map.getBearing() - 30, duration: 2600, essential: true });
   const spin = () => map.easeTo({ bearing: map.getBearing() + 90, duration: 24000, easing: (x) => x, essential: true });
   map.once('moveend', () => {
@@ -3831,7 +4222,10 @@ function orbit3D(f) {
       for (const ev of ['mousedown', 'touchstart', 'wheel']) map.getCanvasContainer().removeEventListener(ev, stop);
     };
     for (const ev of ['mousedown', 'touchstart', 'wheel']) map.getCanvasContainer().addEventListener(ev, stop, { passive: true, once: true });
-    orbit3D.stop = stop;
+    orbit3D.stop = () => {
+      orbit3D.stop = null;
+      stop();
+    };
   });
 }
 const HAS_VIEW = new Set(['station', 'terminal', 'rivercross', 'toll', 'airportHub', 'airportNew', 'airportUpgrade', 'airportIntl', 'airfield', 'solar', 'wind', 'hydro', 'waterPlant', 'sewagePlant', 'agriHub', 'portHub', 'dryPort', 'borderZone', 'techHub', 'securityPost', 'coastGuard', 'seismicStation', 'researchAgri', 'microgrid', 'ruralHub', 'defenceBase']);
