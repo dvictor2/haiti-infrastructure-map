@@ -56,7 +56,10 @@ await dem.preload([...samples.values()].flat().map((s) => s.p), 1);
 // Route 41's mountain stretch has a designed line (tools/apply-route41.mjs): use its exact bridges and tunnels there.
 const design = read('../data/route41-design.json');
 const DESIGNED = { bridge: 'viaduct', tunnel: 'tunnel', ground: 'surface' };
-const out = { routes: {}, cover: {} };
+// Every tunnel of a kilometre or more on the rail + highway routes, for the Tunnels list: where it starts and ends,
+// in km along the drawn line, and its length on the route's measured length.
+const out = { routes: {}, cover: {}, tunnels: [] };
+const MIN_TUNNEL_KM = 1;
 for (const f of routes) {
   const p = f.properties;
   const e = ENG[engKind(p)];
@@ -77,12 +80,17 @@ for (const f of routes) {
   for (let i = 1; i < n; i++) F[i] = clamp(avg[i], F[i - 1] - g, F[i - 1] + g);
   for (let i = n - 2; i >= 0; i--) Bk[i] = clamp(avg[i], Bk[i + 1] - g, Bk[i + 1] + g);
   const parts = {};
+  const holes = [];
   const own = p.id === 41 ? [design.startKm, design.startKm + design.sections.at(-1).to] : null;
   for (let i = 0; i < n; i++) {
     if (own && s[i].d >= own[0] && s[i].d <= own[1]) continue;
     const diff = sm[i] - (F[i] + Bk[i]) / 2;
     const type = s[i].e <= 0 || diff < -25 ? 'viaduct' : diff > 40 ? (e.tunnels ? 'tunnel' : 'mountain') : 'surface';
     parts[type] = (parts[type] ?? 0) + 1;
+    if (type !== 'tunnel') continue;
+    const last = holes.at(-1), half = dx / 2000;
+    if (last?.i === i - 1) (last.i = i), (last.to = s[i].d + half);
+    else holes.push({ i, from: Math.max(0, s[i].d - half), to: s[i].d + half });
   }
   if (own) {
     for (const k of Object.keys(parts)) parts[k] *= (p.km ?? 0) / n;
@@ -90,6 +98,13 @@ for (const f of routes) {
     for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k] * 10) / 10;
   } else for (const k of Object.keys(parts)) parts[k] = Math.round(((parts[k] / n) * (p.km ?? 0)) * 10) / 10;
   out.routes[p.id] = parts;
+  if (p.mode !== RAIL) continue;
+  if (own) for (const q of design.sections) if (q.type === 'tunnel') holes.push({ from: own[0] + q.from, to: own[0] + q.to, exact: true });
+  const r2 = (v) => Math.round(v * 100) / 100, scale = (p.km ?? 0) / s.at(-1).d;
+  for (const h of holes.sort((a, b) => a.from - b.from)) {
+    const km = (h.to - h.from) * (h.exact ? 1 : scale);
+    if (km >= MIN_TUNNEL_KM) out.tunnels.push({ route: p.id, from: r2(h.from), to: r2(h.to), km: Math.round(km * 10) / 10 });
+  }
 }
 
 // People near the network: within 5 km of a ring station, and within 10 km of a national route.

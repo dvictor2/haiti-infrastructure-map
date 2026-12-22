@@ -1,8 +1,8 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261221g';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261221g';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261221h';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261221h';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -536,7 +536,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261221g`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261221h`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1069,7 +1069,7 @@ function show(st, { move = true } = {}) {
   }
   if ((pageChanged || selChanged) && !st.ov) {
     $('#panelBody').scrollTop = 0;
-    if (PHONE.matches) setSheet(st.sel != null || !st.page || /^(trip|dev|dept|coll)/.test(st.page) ? 'half' : 'full');
+    if (PHONE.matches) setSheet(st.sel != null || !st.page || /^(trip|dev|dept|coll|tunnels)/.test(st.page) ? 'half' : 'full');
   }
   applyDevFilters();
 }
@@ -1095,7 +1095,7 @@ function sectionOf() {
   const pg = state.page;
   if (pg) {
     if (/^dept:|^places|^coll:(g-|stations)/.test(pg)) return 'places';
-    if (/^coll:/.test(pg)) return 'routes';
+    if (/^coll:|^tunnels$/.test(pg)) return 'routes';
     return pg;
   }
   if (state.selected == null) return null;
@@ -1474,7 +1474,8 @@ function stopFly() {
   returnPhoto();
 }
 let flyStart = () => {};
-function flyAlong(route) {
+// `sec`: ride only one stretch of the route (a tunnel), from a little before it to a little after it.
+function flyAlong(route, sec) {
   stopFly();
   const f = lines.track(route);
   const L = lines.isRail(route) ? lines.line(route) : null;
@@ -1482,15 +1483,17 @@ function flyAlong(route) {
   const cum = f._cum;
   const total = cum.at(-1);
   // Low and close, to enjoy the scenery; long routes are capped at about 90 s.
-  const dur = clamp(total * 420, 12000, 90000);
-  const zoom = total < 12 ? 15 : total < 40 ? 14.2 : 13.6;
+  const start = sec ? Math.max(0, sec.from - 2) : 0;
+  const span = (sec ? Math.min(total, sec.to + 2) : total) - start;
+  const dur = sec ? clamp(span * 1100, 12000, 40000) : clamp(total * 420, 12000, 90000);
+  const zoom = span < 12 ? 15 : span < 40 ? 14.2 : 13.6;
   // Tunnel stretches (from the Engineering card's terrain analysis): a label shows while passing over them.
-  const tunnels = (f._secs?.tunnel ?? []).map((run) => [projectOn(f, run[0]).d, projectOn(f, run.at(-1)).d].sort((a, b) => a - b)).filter(([a, b]) => b - a > 0.3);
+  const tunnels = sec ? [[sec.from, sec.to]] : (f._secs?.tunnel ?? []).map((run) => [projectOn(f, run[0]).d, projectOn(f, run.at(-1)).d].sort((a, b) => a - b)).filter(([a, b]) => b - a > 0.3);
   const tName = f.properties.tunnel ? tunnelName(f.properties.tunnel) : displayName(f.properties);
-  const tunnelText = (km) => t('tunnel.inside', { name: tName, km: fmtKm(km) });
-  const look = Math.max(1, total * 0.05);
+  const tunnelText = (km) => sec?.label ?? t('tunnel.inside', { name: tName, km: fmtKm(km) });
+  const look = Math.max(1, span * 0.05);
   const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
-  let brg = bearing(coords[0], along(coords, cum, look));
+  let brg = bearing(along(coords, cum, start), along(coords, cum, start + look));
   flying = true;
   if (!state.terrain) toggleTerrain();
   // The display on board: what comes next, and how far along the line we are.
@@ -1524,7 +1527,7 @@ function flyAlong(route) {
     if (!flying) return;
     t0 ??= ts;
     const t = Math.min(1, (ts - t0) / dur);
-    const d = ease(t) * total;
+    const d = start + ease(t) * span;
     const p = along(coords, cum, d);
     const target = bearing(p, along(coords, cum, Math.min(total, d + look)));
     const diff = ((target - brg + 540) % 360) - 180;
@@ -1536,14 +1539,15 @@ function flyAlong(route) {
     if (t < 1) flyRaf = requestAnimationFrame(step);
     else {
       stopFly();
-      fitFeature(route, { duration: 2000, whole: true });
+      if (sec) fitFeats([stretch(route, sec.from, sec.to)], { maxZoom: 12, duration: 2000 });
+      else fitFeature(route, { duration: 2000, whole: true });
     }
   };
   flyStart = () => {
     if (flying) flyRaf = requestAnimationFrame(step);
   };
   map.once('moveend', flyStart);
-  map.easeTo({ center: coords[0], zoom, pitch: 72, bearing: brg, padding: { top: 0, bottom: 0, left: leftCover(), right: 0 }, duration: 1800, essential: true });
+  map.easeTo({ center: along(coords, cum, start), zoom, pitch: 72, bearing: brg, padding: { top: 0, bottom: 0, left: leftCover(), right: 0 }, duration: 1800, essential: true });
 }
 $('#flyStop').onclick = stopFly;
 
@@ -1912,7 +1916,8 @@ function routesHTML() {
     <div id="routeBoard">${lines.board(lines.sorted(state.sort))}</div>
     <p class="source">${t('why.note')}</p>
     <h3>${t('routes.more')}</h3>
-    <ul class="kinds">${extra.map(([key, k]) => `<li><button data-coll="${key}" style="--c:${CATS[k ?? 'bridge'].color}"><span class="ico-c">${ico(k ? CAT_ICON[k] : 'island')}</span><b>${esc(collText(key).title)}</b><span class="k">${k ? tot[k].count : collSet(key).length}</span>${ICONS.chev}</button></li>`).join('')}</ul>`;
+    <ul class="kinds">${extra.map(([key, k]) => `<li><button data-coll="${key}" style="--c:${CATS[k ?? 'bridge'].color}"><span class="ico-c">${ico(k ? CAT_ICON[k] : 'island')}</span><b>${esc(collText(key).title)}</b><span class="k">${k ? tot[k].count : collSet(key).length}</span>${ICONS.chev}</button></li>`).join('')}
+      ${numbers?.tunnels ? `<li><button data-page="tunnels" style="--c:${secColor('tunnel')}"><span class="ico-c">${ico('tunnel')}</span><b>${t('tunnels.title')}</b><span class="k">${numbers.tunnels.length}</span>${ICONS.chev}</button></li>` : ''}</ul>`;
 }
 function wireRoutes(box, key, move) {
   box.querySelectorAll('[data-order]').forEach((b) => (b.onclick = () => {
@@ -2653,7 +2658,7 @@ getJSON('data/numbers.json').then((d) => {
 function refreshTimes() {
   if (!lines) return;
   if (state.selected != null && lines.isRail(byId.get(state.selected) ?? { properties: {}, geometry: {} })) renderDetail(byId.get(state.selected));
-  else if (state.page === 'routes' || state.page === 'numbers') renderPage(state.page, { move: false });
+  else if (['routes', 'numbers', 'tunnels'].includes(state.page)) renderPage(state.page, { move: false });
   else if (!state.page) renderHome();
 }
 
@@ -2666,6 +2671,7 @@ function renderPage(name, { move = true } = {}) {
   const key = i < 0 ? '' : name.slice(i + 1);
   state.dept = type === 'dept' ? key : type === 'coll' ? key.split('@')[1] ?? null : null;
   setHL([]);
+  showSec(null);
   setToday(null);
   applyFilters();
   applyDevFilters();
@@ -2830,7 +2836,52 @@ function collListHTML(key, feats) {
   const names = [...by.keys()].sort((a, b) => (!a) - (!b) || a.localeCompare(b));
   return names.map((d) => `<h3>${esc(d || t('grp.noDept'))} · ${by.get(d).length}</h3><ul class="list">${by.get(d).map((f) => itemHTML(f)).join('')}</ul>`).join('');
 }
+// ---------- Tunnels ----------
+// Every tunnel of 1 km or more on the numbered routes (data/numbers.json, worked out from the terrain), by route and
+// in the direction the route is named. Tap one to ride the train through it.
+let tunnelRows = [];
+function tunnelList() {
+  if (!numbers?.tunnels) return [];
+  return lines.rail().map((f) => {
+    const T = lines.track(f), total = T._cum.at(-1), rev = T !== f, stops = lines.line(f).stops;
+    const list = numbers.tunnels.filter((x) => x.route === f.properties.id)
+      .map((x) => ({ f, km: x.km, from: rev ? total - x.to : x.from, to: rev ? total - x.from : x.to }))
+      .sort((a, b) => a.from - b.from);
+    list.forEach((x, i) => {
+      const mid = (x.from + x.to) / 2;
+      x.n = i + 1;
+      x.a = stops.filter((q) => q.d <= mid).at(-1)?.name ?? stops[0].name;
+      x.b = stops.find((q) => q.d > mid)?.name ?? stops.at(-1).name;
+    });
+    return { f, list };
+  }).filter((g) => g.list.length);
+}
+// The stretch of a route between two distances, as a map line.
+function stretch(f, from, to) {
+  const T = lines.track(f), c = T.geometry.coordinates;
+  return { type: 'Feature', properties: { c: secColor('tunnel') }, geometry: { type: 'LineString', coordinates: [along(c, T._cum, from), ...c.filter((_, i) => T._cum[i] > from && T._cum[i] < to), along(c, T._cum, to)] } };
+}
+function tunnelsHTML() {
+  const groups = tunnelList();
+  tunnelRows = groups.flatMap((g) => g.list);
+  let i = 0;
+  return `<header class="place-head">${headTop(t('tunnels.title'))}<h2>${t('tunnels.title')}</h2>
+    <p class="sub">${numbers ? t('coll.count', { n: tunnelRows.length }) : t('num.loading')}</p></header>
+    <p class="lead">${t('tunnels.sub')}</p>
+    ${groups.map(({ f, list }) => `<h3 class="tun-head">${lines.no(f.properties.id)}<span>${esc(lines.title(f).text)}</span></h3>
+    <ul class="kinds tunnels">${list.map((x) => `<li><button data-tunnel="${i++}"><span class="ico-c">${ico('train')}</span><span class="t"><b>${t('tunnels.n', { n: x.n })}</b><small>${esc(x.a)} – ${esc(x.b)}</small></span><span class="k">${fmtKm(x.km)}</span>${ICONS.chev}</button></li>`).join('')}</ul>`).join('')}
+    <p class="source">${t('tunnels.note')}</p>`;
+}
+function wireTunnels(box, key, move) {
+  box.querySelectorAll('[data-tunnel]').forEach((b) => (b.onclick = () => {
+    const x = tunnelRows[b.dataset.tunnel];
+    flyAlong(x.f, { ...x, label: `${t('tunnels.n', { n: x.n })} · ${fmtKm(x.km)}` });
+  }));
+  if (move) homeView();
+}
+const markTunnels = () => map.getSource('sec')?.setData({ type: 'FeatureCollection', features: tunnelRows.map((x) => stretch(x.f, x.from, x.to)) });
 const PAGES = {
+  tunnels: { html: tunnelsHTML, wire: wireTunnels, mark: markTunnels },
   coll: {
     html(key) {
       const feats = collSet(key);
@@ -3902,7 +3953,7 @@ function maybeLoadReal() {
   if (maybeLoadReal.started || !state.terrain || !BLD.getTile || map.getZoom() < (PHONE.matches ? 16.2 : 16) - 0.4) return;
   maybeLoadReal.started = true;
   map.off('zoom', maybeLoadReal);
-  import('./buildings3d.js?v=20261221g')
+  import('./buildings3d.js?v=20261221h')
     .then((m) => {
       realBld = m.addBuildings3D(map, { getTile: BLD.getTile, before: 'st-road-names', phone: PHONE.matches, roofPhoto: BLD.roofPhoto });
       // The blocks stop where the drawn buildings take over. A clean switch, not a fade: half-transparent blocks
@@ -3993,7 +4044,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261221g')
+  import('./models3d.js?v=20261221h')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4022,7 +4073,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261221g')
+  cap3dPromise ??= import('./cap3d.js?v=20261221h')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,
