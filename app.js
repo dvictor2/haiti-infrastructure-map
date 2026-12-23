@@ -1,9 +1,9 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261222n';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261222n';
-import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261222n';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223a';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223a';
+import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223a';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -527,7 +527,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261222n`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223a`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1278,8 +1278,8 @@ function renderDetail(f) {
       ${['city', 'town'].includes(p.category) ? `<button class="btn primary" id="btnTrip">${ICONS.route} ${t('btn.tripFrom')}</button>` : ''}
       ${isLineF && p.km > 2 ? `<button class="btn primary" id="btnFly">${ICONS.play} ${t(rail ? 'route.ride' : 'btn.fly')}</button>` : ''}
       ${isLineF && ROAD_CATS.includes(p.category) && routeEnds(f) ? `<button class="btn" id="btnTripRoute">${ICONS.route} ${t('btn.trip')}</button>` : ''}
-      <button class="btn" id="btnZoom">${ICONS.zoom} ${t(rail ? 'route.whole' : 'btn.zoom')}</button>
       ${hasView(p) ? `<button class="btn" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
+      <button class="btn" id="btnZoom">${ICONS.zoom} ${t(rail ? 'route.whole' : 'btn.zoom')}</button>
       <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t(isLineF ? 'btn.today' : 'btn.gmaps')}</a>
     </div>`;
   const about = `<div class="badges">${badges.join('')}</div>
@@ -1584,7 +1584,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261222n')
+  import('./tunnel3d.js?v=20261223a')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1665,7 +1665,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261222n')
+  const load = (start) => import('./walk3d.js?v=20261223a')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -2407,7 +2407,10 @@ const devIco = (p) => {
 };
 const devColor = ['match', ['get', 'kind'], ...Object.entries(KIND_STYLE).flatMap(([k, v]) => [k, v.c]), ['match', ['get', 'theme'], ...Object.entries(DEV_THEMES).flat(), '#ffffff']];
 const MINOR_KINDS = ['clinic', 'waterKiosk', 'waterTower', 'substation', 'university'];
-const devLabelExpr = () => ['match', ['get', 'kind'], ...DEV_KIND_KEYS.flatMap((k) => [k, ['concat', t(`kind.${k}`), ' · ', ['coalesce', ['get', 'place'], '']]]), ['coalesce', ['get', 'place'], '']];
+const devLabelExpr = () => {
+  const raw = ['coalesce', ['get', 'place'], ''], place = ['match', raw, ...Object.entries(PLACE_NAMES).flatMap(([name, key]) => [name, t(key)]), raw];
+  return ['match', ['get', 'kind'], ...DEV_KIND_KEYS.flatMap((k) => [k, ['concat', t(`kind.${k}`), ' · ', place]]), place];
+};
 const DEV_KIND_KEYS = ['securityPost', 'coastGuard', 'protectZone', 'defenceBase', 'researchAgri', 'seismicStation', 'solar', 'wind', 'hydro', 'microgrid', 'waterPlant', 'sewagePlant', 'agriHub', 'portHub', 'dryPort', 'borderZone', 'techHub', 'ruralHub', 'healthGap', 'faultCross', 'airportUpgrade', 'airportHub', 'airportNew'];
 
 function fmtPeople(n) {
@@ -2535,10 +2538,13 @@ function renderDevPanel() {
 }
 
 const statusLabel = (p) => t(`dev.${p.status}`);
+// Places of the plan whose name in the data is English: said in the chosen language wherever they show.
+const PLACE_NAMES = { 'Artibonite Valley': 'place.artibonite' };
+const placeOf = (p, inText) => (PLACE_NAMES[p.place] ? t(PLACE_NAMES[p.place] + (inText ? '.in' : '')) : p.place);
 function devName(p) {
-  if (p.kind === 'oilZone') return `${t('kind.oilZone')} ${p.zone} · ${p.place}`;
-  if (p.status === 'potential') return `${t(`kind.${p.kind}`)} · ${p.name ?? p.place ?? ''}`;
-  if (p.status === 'proposed') return p.place ? `${t(`kind.${p.kind}`)} · ${p.place}` : t(`kind.${p.kind}`);
+  if (p.kind === 'oilZone') return `${t('kind.oilZone')} ${p.zone} · ${placeOf(p)}`;
+  if (p.status === 'potential') return `${t(`kind.${p.kind}`)} · ${p.name ?? placeOf(p) ?? ''}`;
+  if (p.status === 'proposed') return p.place ? `${t(`kind.${p.kind}`)} · ${placeOf(p)}` : t(`kind.${p.kind}`);
   return p.name ?? t(`kind.${p.kind}`);
 }
 
@@ -2553,7 +2559,7 @@ function devItemHTML(f) {
 
 function devWhy(p) {
   if (p.status === 'potential') {
-    if (p.kind === 'mineralBelt') return t('why.mineralBelt', { place: p.place, km2: p.km2?.toLocaleString(locale()) });
+    if (p.kind === 'mineralBelt') return t('why.mineralBelt', { place: placeOf(p), km2: p.km2?.toLocaleString(locale()) });
     if (p.src === 'phe') return t('why.hydroPotential');
     if (p.kind === 'oilZone') return t('why.oilZone');
     if (p.kind === 'oil' || p.kind === 'tarSand') return t('why.oil');
@@ -2570,7 +2576,7 @@ function devWhyBase(p) {
     return t('dev.mapped', { src: t(`src.${p.src}`) });
   }
   const v = {
-    ...p,
+    ...p, place: placeOf(p, true),
     serves: fmtPeople(p.serves), people: fmtPeople(p.people), load: fmtPeople(p.load),
     km: p.km?.toLocaleString(locale()), km2: p.km2?.toLocaleString(locale()), rail: p.rail?.toLocaleString(locale()),
     river: '', coast: '', landing: '',
@@ -2663,15 +2669,15 @@ function renderDevDetail(f) {
   const el = $('#detail');
   el.innerHTML = `
     ${headOf(picOf(p), devName(p))}<h2>${esc(devName(p))}</h2><p class="sub" style="--c:${devColorOf(p)}"><span class="ico-c">${devIco(p)}</span>${esc(t(`theme.${p.theme}`)[0])}</p></header>
+    <div class="actions">
+      ${walkable(p.id) ? `<button class="btn primary" id="btnWalk">${ico('walk')} ${t('walk.here')}</button>` : ''}
+      ${hasView(p) ? `<button class="btn ${walkable(p.id) ? '' : 'primary'}" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
+      <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
+      <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t('btn.gmaps')}</a>
+    </div>
     <div class="badges"><span class="badge ${p.status}">${statusLabel(p)}</span></div>
     <p class="lead">${esc(devWhy(p))}</p>
     ${facts.length ? `<div class="facts">${facts.map(([v, k]) => factHTML(v, esc(k), k === t('fact.dept') && v === p.dept ? 'dept' : null, '', k === t('fact.dept') ? 'mapf' : null)).join('')}</div>` : ''}
-    <div class="actions">
-      <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
-      ${hasView(p) ? `<button class="btn" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
-      ${walkable(p.id) ? `<button class="btn primary" id="btnWalk">${ico('walk')} ${t('walk.here')}</button>` : ''}
-      <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t('btn.gmaps')}</a>
-    </div>
     ${p.status === 'proposed' ? `<p class="source">${esc(t('dev.screening'))}</p>` : ''}
     ${p.status === 'potential' ? `<p class="source">${esc(t('dev.potentialNote'))}</p>` : ''}
     <p class="source">${esc(t('dev.source', { src: p.status === 'proposed' ? t('src.rules') : t(`src.${p.src}`) }))}</p>`;
@@ -3684,6 +3690,7 @@ function tourData() {
   const count = (kind) => fmtN(dev.features.filter((f) => f.properties.kind === kind && f.properties.status === 'proposed').length), sum = (l, f) => l.reduce((x, y) => x + f(y), 0);
   const line = (f, color) => ({ id: f.properties.id, coords: f.geometry.coordinates, color }), isl = (f) => ['bridge', 'ferry'].includes(f.properties.category), hospital = devById.get('d2549').properties;
   const meet = plan.features.filter((f) => f.properties.category === 'station' && f.properties.tier !== 'local');
+  const whole = (time) => time.replace(/ /g, '\u00a0'); // "3 h 47" never breaks over two lines
   return {
     list: modelPlaces, tunnelKm: 3, land: depts.features.flatMap((f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map((x) => x[0])),
     country: {
@@ -3692,7 +3699,7 @@ function tourData() {
       islands: [['Île de la Tortue', [-72.8, 20.04], 1], ['La Gonâve', [-73.05, 18.84], 0], ['Cayemites', [-73.75, 18.61], 0], ['Île-à-Vache', [-73.63, 18.07], 1]].map(([n, p, side]) => ({ name: n, at: p, side })),
     },
     numbers: {
-      today: took.every((h) => h.now) ? fmtMin(sum(took, (h) => h.now)) : '—', plan: fmtMin(sum(took, (h) => h.train)), km: fmtKm(sum(R, (f) => f.properties.km)),
+      today: took.every((h) => h.now) ? whole(fmtMin(sum(took, (h) => h.now))) : '—', plan: whole(fmtMin(sum(took, (h) => h.train))), km: fmtKm(sum(R, (f) => f.properties.km)),
       tunnels: fmtN(sum(tunnelList(), (g) => g.list.length)), towns: count('newTown'), hospitals: count('healthGap'), people: fmtN(Math.round(hospital.people / 1000) * 1000), drink: count('waterPlant'), waste: count('sewagePlant'),
       hydro: count('hydro'), wind: count('wind'), solar: count('solar'), farms: count('agriHub'), campuses: count('researchAgri'), ports: count('portHub'),
     },
@@ -3727,7 +3734,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261222n').then((m) => {
+  import('./tour.js?v=20261223a').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -3736,7 +3743,7 @@ function openTourScreen() {
         if (s.id === 'today' || s.id === 'net') return `${data.country.trip.a.name} → ${data.country.trip.b.name}`;
         if (s.id === 'links' || s.id === 'end') return t('tour.links.k');
         const p = place[s.id], type = t(`exp.${{ port: 'ship', street: 'town' }[s.id] ?? s.id}`);
-        return p ? `${type} · ${typeof p === 'function' ? p() : devById.get(p).properties.place}` : type;
+        return p ? `${type} · ${typeof p === 'function' ? p() : placeOf(devById.get(p).properties)}` : type;
       },
       close: () => closeOverlay(),
       go: (to) => (to === 'map' ? closeOverlay() : openPage(to)),
@@ -4392,7 +4399,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261222n')
+  import('./models3d.js?v=20261223a')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4422,7 +4429,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261222n')
+  cap3dPromise ??= import('./cap3d.js?v=20261223a')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,

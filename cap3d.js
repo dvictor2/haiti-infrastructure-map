@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { t } from './i18n.js?v=20261223a';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const MIN_ZOOM = 14;
@@ -499,7 +500,10 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
   });
 
   if (!map.getSource('cap-corridor-3d-credit')) {
-    map.addSource('cap-corridor-3d-credit', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: '3D train: 3DAssets.dev & Poly Haven (CC0) · <a href="ASSET_CREDITS.md" target="_blank" rel="noopener">credits</a>' });
+    const credit = () => `3D train: 3DAssets.dev & Poly Haven (CC0) · <a href="ASSET_CREDITS.md" target="_blank" rel="noopener">${t('tour.credits')}</a>`;
+    map.addSource('cap-corridor-3d-credit', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: credit() });
+    // The word for the link follows the page's language (models3d.js does the same).
+    new MutationObserver(() => { const s = map.getSource('cap-corridor-3d-credit'); if (s) s.attribution = credit(); }).observe(document.documentElement, { attributeFilter: ['lang'] });
     map.addLayer({ id: 'cap-corridor-3d-credit', type: 'circle', source: 'cap-corridor-3d-credit' });
   }
 

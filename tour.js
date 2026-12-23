@@ -104,12 +104,12 @@ export function openTour(box, c) {
       if (!s || gone || me !== job || !film) return;
       if (!film.stages.has(s.stage)) await new Promise((ok) => later(ok, s === now ? 60 : 900)); // the shot starts smoothly first
       if (gone || me !== job || !film) return;
-      await film.prepare(s.stage, { patches: PATCHES[s.stage], first: s }).catch((e) => console.warn(`Tour: no 3D for ${s.stage}:`, e));
+      await film.prepare(s.stage, { patches: PATCHES[s.stage], first: s }).catch((e) => gone || console.warn(`Tour: no 3D for ${s.stage}:`, e));
     }
   }
   function openFilm() {
     if (c.no3d || gone) return;
-    import('./film3d.js?v=20261222n').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
+    import('./film3d.js?v=20261223a').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
       if (!f) return;
       if (gone) return f.dispose();
       film = f; film.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost(); });

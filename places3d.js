@@ -144,7 +144,7 @@ function materials() {
     plain: L({}), homes: L({ map: homes() }), shops: L({ map: shops() }), rooms: L({ map: rooms() }), ribbon: L({ map: ribbon(), roughness: 0.55 }), curtain: L({ map: curtain(), roughness: 0.25 }), ribs: L({ map: ribs(), roughness: 0.6 }),
     panel: L({ map: panels(), roughness: 0.3 }), falls: L({ map: falls(), roughness: 0.5 }),
     glass: L({ roughness: 0.18 }), water: L({ roughness: 0.14 }),
-    leaf: leaf(L({ map: leaves(), alphaTest: 0.45 })),
+    leaf: leaf(L({ map: leaves(), alphaTest: 0.45 })), palm: leaf(L({})),
   });
 }
 
@@ -406,7 +406,7 @@ class Place {
     }
     this.bins.clear();
     const leafy = this.trees.length ? forest(this.trees, this.root, M, this.walk) : null;
-    for (const [u, v, s] of this.palms) this.model('coconut-palm', u, v, u * 2.4 + v, s);
+    const palmy = this.palms.length ? palmGrove(this.palms, this.root, M, this.walk) : null;
     const kit = [];
     for (const [name, list] of this.models) {
       const model = await this.K.loadModel(name); model.updateMatrixWorld(true);
@@ -419,7 +419,7 @@ class Place {
       this.raise();
       for (const { g, y0, o } of meshes) { const a = g.attributes.position; for (let i = 0; i < o.length; i++) a.array[i * 3 + 1] = y0[i] + this.owners[o[i]][3]; a.needsUpdate = true; if (this.walk) g.computeBoundingSphere(); }
       cars?.((u, v) => this.ground(u, v)); for (const t of things) t((u, v) => this.ground(u, v));
-      leafy?.((u, v) => this.ground(u, v));
+      leafy?.((u, v) => this.ground(u, v)); palmy?.((u, v) => this.ground(u, v));
       for (const im of kit) { im.userData.list.forEach(([u, v, a, s], i) => im.setMatrixAt(i, X.compose(P.set(u, this.ground(u, v), -v), Q.setFromAxisAngle(Y, a), S.setScalar(s)).multiply(im.userData.m))); im.instanceMatrix.needsUpdate = true; }
     };
     await this.ctx.heights?.(700);
@@ -495,6 +495,55 @@ function forest(trees, root, M, walk) {
   const X = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
   for (const { list, im } of parts) list.forEach(([, , , i], j) => { const w = 0.72 + ((i * 37) % 45) / 100; im[0].setColorAt(j, tint.setRGB(w, w, w * 0.95)); });
   return (ground) => { for (const { list, im } of parts) { list.forEach(([u, v, s, i], j) => { X.compose(new THREE.Vector3(u, ground(u, v), -v), Q.setFromAxisAngle(Y, i * 1.7), new THREE.Vector3(s, s, s)); for (const m of im) m.setMatrixAt(j, X); }); for (const m of im) { m.instanceMatrix.needsUpdate = true; if (walk) m.computeBoundingSphere(); } } };
+}
+
+// A coconut palm, drawn here: a slim ringed trunk, a round crown of arching leaves from the young upright ones to the
+// old hanging ones, each with its two rows of leaflets as real shapes (no cut-out picture, so nothing flickers).
+// Two shapes, about 3,700 triangles each, in one piece: one draw per group of palms.
+function palmShape(k) {
+  const id = `palm${k}`;
+  if (shapes.has(id)) return shapes.get(id);
+  const r = dice(70 + k), p = [], n = [], c = [], ix = [], H = 7.7, lean = [0.55, 0.35][k];
+  const put = (v, m, col) => { p.push(v.x, v.y, v.z); n.push(m.x, m.y, m.z); c.push(...col); return p.length / 3 - 1; };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
+  // Trunk: swollen foot, a gentle curve, rings where old leaves fell.
+  const N = 9, R = 14, mid = (t) => V(-lean * (1 - t) ** 2, t * H, 0.12 * Math.sin(t * Math.PI)), bark = rgb('#a3927c');
+  for (let j = 0; j <= R; j++) { const t = j / R, o = mid(t), w = 0.125 + 0.05 * (1 - t) + 0.13 * Math.exp(-t * 16), tone = (j % 2 ? 0.82 : 1.02) * (0.86 + 0.14 * (1 - t)); if (!j) o.y = -0.6;
+    for (let i = 0; i <= N; i++) { const a = (i / N) * TAU, m = V(Math.cos(a), 0, Math.sin(a)), q = put(o.clone().addScaledVector(m, w), m, bark.map((x) => x * tone)); if (i && j) ix.push(q, q - 1, q - N - 2, q, q - N - 2, q - N - 1); } }
+  // Coconuts, half hidden under the leaves.
+  const nut = new THREE.IcosahedronGeometry(1, 1).attributes.position;
+  for (let i = 0; i < 4; i++) { const a = i * 1.6 + r(), o = V(Math.cos(a) * 0.23, H - 0.17 - r() * 0.12, Math.sin(a) * 0.23), col = rgb(r.pick(['#7d8a3c', '#94863f', '#7a5a34'])), f = p.length / 3; for (let j = 0; j < nut.count; j++) { const m = V(nut.getX(j), nut.getY(j), nut.getZ(j)); put(V(o.x + m.x * 0.125, o.y + m.y * 0.16, o.z + m.z * 0.125), m, col); ix.push(f + j); } }
+  // Leaves: `age` 0 is the newest, straight up; 1 the oldest, hanging.
+  const LEAVES = 21, PAIRS = 24, STEPS = 8;
+  for (let i = 0; i < LEAVES; i++) {
+    const age = (i + 0.5) / LEAVES, a = i * 2.39996 + r.in(-0.15, 0.15), out = V(Math.cos(a), 0, Math.sin(a)), L = (2.7 + 1.35 * Math.sin(Math.min(1, age * 1.5) * 1.57)) * r.in(0.94, 1.06);
+    const e0 = 1.38 - 1.5 * age ** 0.85 + r.in(-0.08, 0.08), bend = 0.75 + 0.75 * Math.sin(Math.min(1, age * 1.4) * 1.57) + r.in(-0.1, 0.1), side0 = V(-out.z, 0, out.x), twist = r.in(-0.35, 0.35);
+    const base = rgb(age < 0.2 ? '#8fae4a' : age > 0.86 ? '#94934a' : r.pick(['#5f8a3a', '#6b9440', '#557f38'])), pts = [], tan = []; let o = V(out.x * 0.08, H - 0.04, out.z * 0.08);
+    const F = 48; for (let j = 0; j <= F; j++) { const s = j / F, e = e0 - bend * s ** 1.35 * 1.25, d = out.clone().multiplyScalar(Math.cos(e)).addScaledVector(UP, Math.sin(e)); pts.push(o.clone()); tan.push(d); o.addScaledVector(d, L / F); }
+    const at = (s) => { const x = clamp(s, 0, 1) * F, j = Math.min(F - 1, Math.floor(x)); return [pts[j].clone().lerp(pts[j + 1], x - j), tan[j]]; };
+    const rib = base.map((x, q) => x * 0.5 + rgb('#b9b06a')[q] * 0.5);
+    for (let j = 0; j <= STEPS; j++) { const [q, d] = at(j / STEPS), up = side0.clone().cross(d).normalize(), w = 0.045 * (1 - 0.85 * (j / STEPS)); if (up.y < 0) up.negate(); const x = put(q.clone().addScaledVector(side0, -w), up, rib); put(q.clone().addScaledVector(side0, w), up, rib); if (j) ix.push(x - 2, x - 1, x + 1, x - 2, x + 1, x); }
+    for (let j = 0; j < PAIRS; j++) for (const k1 of [-1, 1]) {
+      const s = 0.1 + 0.9 * ((j + 0.5 + r.in(-0.25, 0.25)) / PAIRS), [q, d] = at(s), up = side0.clone().cross(d).normalize(); if (up.dot(out) < 0 && up.y < 0) up.negate();
+      const l = (0.34 + 0.62 * Math.sin(Math.min(1, s * 1.5 + 0.12) * 2.2) - 0.3 * s * s) * r.in(0.88, 1.1), w = 0.062 * (0.8 + 0.35 * Math.sin(s * Math.PI));
+      const dir = side0.clone().multiplyScalar(k1 * Math.cos(twist * s)).addScaledVector(d, 0.45 + 0.85 * s ** 2).addScaledVector(up, 0.24).normalize();
+      const m1 = q.clone().addScaledVector(dir, l * 0.5), fall = dir.clone().addScaledVector(UP, -0.5 - 0.45 * age - r() * 0.2).normalize(), tip = m1.clone().addScaledVector(fall, l * 0.55);
+      // Lit as part of a round crown, darker towards its heart, so it reads as one full head of leaves.
+      const m = V(q.x, (q.y - H) * 0.8 + 1.5, q.z).normalize().addScaledVector(dir, 0.3).normalize(), depth = 0.58 + 0.42 * Math.min(1, Math.hypot(q.x, q.z) / 2.2), tone = depth * r.in(0.88, 1.12) * (1.04 - 0.2 * age), col = base.map((x) => x * tone), end = base.map((x, z) => (x * 0.85 + rgb('#a8a452')[z] * 0.15) * tone * 1.1);
+      const h = d.clone().multiplyScalar(w), z = put(q.clone().addScaledVector(h, -0.55), m, col); put(q.clone().addScaledVector(h, 0.55), m, col); put(m1.clone().addScaledVector(h, -1), m, col); put(m1.clone().addScaledVector(h, 1), m, col); put(tip, m, end);
+      ix.push(z, z + 1, z + 3, z, z + 3, z + 2, z + 2, z + 3, z + 4);
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix);
+  shapes.set(id, g);
+  return g;
+}
+function palmGrove(palms, root, M, walk) {
+  // Grouped like the trees: for a walk one set per 90 m square, so palms behind you are not drawn.
+  const sets = new Map(); palms.forEach((t, i) => { const id = `${(i * 7 + (i >> 1)) % 2}|${walk ? `${Math.round(t[0] / 90)}/${Math.round(t[1] / 90)}` : ''}`; if (!sets.has(id)) sets.set(id, []); sets.get(id).push(t); });
+  const X = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  const parts = [...sets].map(([id, list]) => { const im = new THREE.InstancedMesh(palmShape(+id[0]), M.palm, list.length); im.frustumCulled = im.castShadow = im.receiveShadow = !!walk; root.add(im); return { list, im }; });
+  return (ground) => { for (const { list, im } of parts) { list.forEach(([u, v, s], j) => im.setMatrixAt(j, X.compose(new THREE.Vector3(u, ground(u, v), -v), Q.setFromAxisAngle(Y, u * 2.4 + v), new THREE.Vector3(s, s, s)))); im.instanceMatrix.needsUpdate = true; if (walk) im.computeBoundingSphere(); } };
 }
 
 // ---------------------------------------------------------------------------

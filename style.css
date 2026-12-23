@@ -721,6 +721,11 @@ body.in-tunnel .maplibregl-control-container { visibility: hidden; }
   .page-head { padding: 24px 0 4px; }
   .page-head h2, .place-head h2 { font-size: 28px; }
   .place-head { padding-top: 22px; }
+  /* The picture gives way on short screens, so that the 3D button under the title shows as the page opens. */
+  .pictured .cover-pic { aspect-ratio: auto; height: clamp(120px, 18dvh, 177px); }
+  .place-head.pictured { padding-top: 0; }
+  .place-head.pictured h2 { margin-top: 14px; font-size: 25px; line-height: 1.1; }
+  .place-head + .actions { margin-top: 14px; }
   .sign { margin: 0 -18px; padding: 22px 18px 16px; }
   .sign-main { gap: 16px; margin-top: 10px; }
   .sign-no { font-size: 84px; }

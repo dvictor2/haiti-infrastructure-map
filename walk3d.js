@@ -6,7 +6,7 @@
 // repeated: once for the whole place, and again, sharp, for the part around the visitor.
 // Frame: u, v, h in metres as in places3d.js. The land around comes from the same height tiles as the map's.
 import * as THREE from 'three';
-import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261222n';
+import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223a';
 
 const EYE = 1.65, REACH = 45, FAR = 16000;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,7 +34,7 @@ export async function wideHeights(center, reach, LZ = 11) {
 // Sky: drawn once into a picture (blue dome, haze, fair-weather clouds, the sun)
 // ---------------------------------------------------------------------------
 export function skyDome(renderer) {
-  const rt = new THREE.WebGLRenderTarget(2048, 512, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const rt = new THREE.WebGLRenderTarget(2048, 512, { type: THREE.HalfFloatType, generateMipmaps: false, wrapS: THREE.RepeatWrapping });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: { sun: { value: SUN }, haze: { value: HAZE } }, depthTest: false,
     vertexShader: 'varying vec2 q; void main(){ q = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -42,14 +42,18 @@ export function skyDome(renderer) {
       float h(vec3 p){ p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float n(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y), mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
       float fbm(vec3 p){ float s = 0., a = .5; for (int i = 0; i < 6; i++) { s += a * n(p); p = p * 2.03 + 7.1; a *= .5; } return s; }
+      float thick(vec2 p){ vec2 q = vec2(fbm(vec3(p * .8, 5.1)), fbm(vec3(p * .8 + 9.4, 1.7))) - .5; float t = smoothstep(.45, .88, fbm(vec3(p + q * .9, 2.3))); return t * (.45 + t * 2.3); }
       void main(){
         float az = q.x * 6.2831853, el = q.y * q.y * 1.5707963; vec3 d = vec3(cos(az) * cos(el), sin(el), sin(az) * cos(el));
         vec3 c = mix(haze, vec3(.13, .33, .68), pow(smoothstep(0., .75, d.y), .62));
         float s = max(dot(d, sun), 0.); c += vec3(1., .9, .7) * (pow(s, 900.) * 6. + pow(s, 24.) * .16);
-        // Clouds on a flat ceiling, so they shrink towards the horizon.
-        vec2 p = d.xz / (d.y + .13) * 1.15; float v = fbm(vec3(p, 2.3)), w = smoothstep(.5, .68, v) * smoothstep(.02, .16, d.y);
-        float lit = clamp(.62 + (fbm(vec3(p + sun.xz * .16, 2.3)) - v) * -2.6, 0., 1.);
-        c = mix(c, mix(vec3(.62, .68, .76), vec3(1.02, 1., .97), lit), w * .92);
+        // Clouds on a flat ceiling, so they shrink towards the horizon. Edges thin out slowly, like vapour: how much
+        // cloud there is decides both how much blue shows through and how grey its thick middle gets.
+        vec2 p = d.xz / (d.y + .17) * 1.05; float far = smoothstep(.03, .3, d.y);
+        float v = thick(p), w = (1. - exp(-3.8 * v)) * far;
+        float over = thick(p + normalize(sun.xz) * .22), lit = exp(-1.15 * over) * .75 + .25 * exp(-1.3 * v);
+        vec3 cl = mix(vec3(.66, .73, .82), vec3(1.03, 1.01, .985), smoothstep(.2, .92, lit));
+        c = mix(c, mix(haze * 1.04, cl, .35 + .65 * far), w * .93);
         gl_FragColor = vec4(c, 1.);
       }`,
   }));

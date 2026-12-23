@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { t } from './i18n.js?v=20261223a';
 
 const MODELS = 'assets/models/';
 const MIN_ZOOM = 14;
@@ -738,7 +739,7 @@ async function buildShip({ dock, sea }, ctx) {
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
 export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261222n').then((m) => m.BUILD[type](site, ctx, KIT));
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261223a').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip, town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 
 // ---------------------------------------------------------------------------
@@ -858,12 +859,15 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
   });
   window.__m3dSites = sites; // for tests and debugging
   map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
+  const credit = () => `3D models: 3DAssets.dev (CC0), Sketchfab artists (CC BY 4.0) · <a href="https://github.com/dvictor2/haiti-infrastructure-map/blob/main/ASSET_CREDITS.md" target="_blank" rel="noopener">${t('tour.credits')}</a>`;
   // Credit the model makers in the map's attribution line (CC BY asks for it), via an empty source + layer.
   map.addSource('models-3d-credit', {
     type: 'geojson',
     data: { type: 'FeatureCollection', features: [] },
-    attribution: '3D models: 3DAssets.dev (CC0), Sketchfab artists (CC BY 4.0) · <a href="https://github.com/dvictor2/haiti-infrastructure-map/blob/main/ASSET_CREDITS.md" target="_blank" rel="noopener">credits</a>',
+    attribution: credit(),
   });
+  // The word for the link follows the page's language; the map rewrites its credit line by itself right after.
+  new MutationObserver(() => { const s = map.getSource('models-3d-credit'); if (s) s.attribution = credit(); }).observe(document.documentElement, { attributeFilter: ['lang'] });
   map.addLayer({ id: 'models-3d-credit', type: 'circle', source: 'models-3d-credit' });
   return layer;
 }

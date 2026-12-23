@@ -2,6 +2,8 @@
 export const NET = {
   en: {
     'map.name': "Map of Haiti",
+    'place.artibonite': "Artibonite Valley",
+    'place.artibonite.in': "the Artibonite Valley", // inside a sentence
     'map.sources': "Show or hide the sources",
     'tour.credits': "credits",
     'nav.aria': 'Sections',
@@ -178,6 +180,8 @@ export const NET = {
   },
   es: {
     'map.name': "Mapa de Haití",
+    'place.artibonite': "Valle del Artibonito",
+    'place.artibonite.in': "el valle del Artibonito", // inside a sentence
     'map.sources': "Mostrar u ocultar las fuentes",
     'tour.credits': "créditos",
     'nav.aria': 'Secciones',
@@ -354,6 +358,8 @@ export const NET = {
   },
   pt: {
     'map.name': "Mapa do Haiti",
+    'place.artibonite': "Vale do Artibonite",
+    'place.artibonite.in': "o vale do Artibonite", // inside a sentence
     'map.sources': "Mostrar ou ocultar as fontes",
     'tour.credits': "créditos",
     'nav.aria': 'Seções',
@@ -530,6 +536,8 @@ export const NET = {
   },
   fr: {
     'map.name': "Carte d’Haïti",
+    'place.artibonite': "Vallée de l’Artibonite",
+    'place.artibonite.in': "la vallée de l’Artibonite", // inside a sentence
     'map.sources': "Afficher ou masquer les sources",
     'tour.credits': "crédits",
     'nav.aria': 'Rubriques',
@@ -706,6 +714,8 @@ export const NET = {
   },
   ht: {
     'map.name': "Kat Ayiti",
+    'place.artibonite': "Vale Latibonit",
+    'place.artibonite.in': "vale Latibonit", // inside a sentence
     'map.sources': "Montre oswa kache sous yo",
     'tour.credits': "kredi",
     'nav.aria': 'Seksyon',

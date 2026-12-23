@@ -10,9 +10,9 @@
 // heights above the ground at that point; the lens is the upright angle in degrees at the shape the shot was made for
 // (REF). Other screen shapes crop it, exactly as `object-fit: cover` crops the still picture of the same shot.
 import * as THREE from 'three';
-import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261222n';
-import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261222n';
-import { GROW } from './places3d.js?v=20261222n';
+import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223a';
+import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261223a';
+import { GROW } from './places3d.js?v=20261223a';
 
 export const REF = { tall: 0.64, wide: 1.6 }; // width / height of the pictures in assets/tour
 const FAR = 16000, DEG = Math.PI / 180;
@@ -212,7 +212,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
 
   // --- the bridge of route 41: cap3d.js draws it over the stage, as it does over the map ------------------------------
   async function bridgeStage(opts) {
-    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261222n'), fetch('data/bridge41.json').then((r) => r.json())]);
+    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261223a'), fetch('data/bridge41.json').then((r) => r.json())]);
     let layer = null, base = 0; const data = [], gl = renderer.getContext(), M = new THREE.Matrix4(), P = new THREE.Matrix4();
     const map = {
       terrain: { exaggeration: 1 }, getZoom: () => 17, getCenter: () => ({ lng: meta.origin[0], lat: meta.origin[1] }), getCanvas: () => canvas, triggerRepaint() {}, on() {}, off() {}, getSource() {}, getLayer() {}, getPaintProperty() {}, setPaintProperty() {},
@@ -336,10 +336,22 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
   // --- the tunnel has a canvas of its own ---------------------------------------------------------------------------------
   async function tunnelStage() {
     const box = document.createElement('div'); box.className = 'film-tunnel'; host.append(box);
-    try { const m = await import('./tunnel3d.js?v=20261222n'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
+    try { const m = await import('./tunnel3d.js?v=20261223a'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
   }
 
   // --- building ahead, freeing behind ------------------------------------------------------------------------------------
+  // Waits until the graphics card has the scene's programs. three's own compileAsync() goes on asking after the tour is
+  // closed and its materials are gone, which logs an error; this one stops as soon as nobody needs the scene any more.
+  async function shaders(scene, off) {
+    try {
+      const left = renderer.compile(scene, camera);
+      while (!off() && !renderer.getContext().isContextLost()) {
+        for (const m of left) if (renderer.properties.get(m).currentProgram?.isReady() ?? true) left.delete(m);
+        if (!left.size) return;
+        await new Promise((ok) => setTimeout(ok, 10));
+      }
+    } catch (e) { console.warn('Tour: programs not ready ahead:', e); }
+  }
   function prepare(key, opts = {}) {
     if (stages.has(key)) return stages.get(key).wait;
     const e = { st: null, gone: false }; stages.set(key, e);
@@ -349,7 +361,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
         if (e.gone || dead) { st.done(); return null; }
         if (st.scene && opts.first) { // one tiny picture now: shapes, pictures and shadows go to the graphics memory before the shot starts
           resize(); pose(st, opts.first, 0); st.light?.(opts.first.light?.[0]?.slice(1) ?? [0, 0, 110]); st.update(0, opts.first);
-          if (renderer.compileAsync) await renderer.compileAsync(st.scene, camera).catch(() => {});
+          await shaders(st.scene, () => e.gone || dead);
           if (e.gone || dead) { drop(st); return null; }
           pose(st, opts.first, 0); renderer.setRenderTarget(small); renderer.render(st.scene, camera); renderer.setRenderTarget(null);
         }
