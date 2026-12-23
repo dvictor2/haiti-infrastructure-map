@@ -163,7 +163,7 @@ class Place {
     this.scene.add(this.root);
     this.bins = new Map(); this.owners = []; this.floors = []; this.feet = []; this.trees = []; this.palms = []; this.cars = [];
     this.sh = [K.SHADOW_DIR[0] * this.U[0] + K.SHADOW_DIR[1] * this.U[1], K.SHADOW_DIR[0] * this.V[0] + K.SHADOW_DIR[1] * this.V[1]];
-    this.walk = !!ctx.walk; this.solid = []; this.fleet = []; this.models = new Map(); this.props = new Map(); this.crowd = [];
+    this.walk = !!ctx.walk; this.solid = []; this.skins = []; this.fleet = []; this.models = new Map(); this.props = new Map(); this.crowd = [];
     this.stand(0, 0);
   }
   en(u, v) { return [u * this.U[0] + v * this.V[0], u * this.U[1] + v * this.V[1]]; }
@@ -376,10 +376,11 @@ class Place {
     g.globalCompositeOperation = 'destination-over'; g.globalAlpha = 0.4; g.drawImage(s, 0, 0, W, H); g.globalAlpha = 1;
     // The edges melt into the photo.
     if (fade) {
-      g.globalCompositeOperation = 'destination-out';
+      g.globalCompositeOperation = 'destination-out'; const open = this.skin ? 3 : 4; // a skin's lower side joins another one: no melting there
       const f = fade * ppm;
-      for (const [x, y, w, h, gx0, gy0, gx1, gy1] of [[0, 0, f, H, 0, 0, f, 0], [W - f, 0, f, H, W, 0, W - f, 0], [0, 0, W, f, 0, 0, 0, f], [0, H - f, W, f, 0, H, 0, H - f]]) { const q = g.createLinearGradient(gx0, gy0, gx1, gy1); q.addColorStop(0, '#000'); q.addColorStop(1, 'transparent'); g.fillStyle = q; g.fillRect(x, y, w, h); }
+      for (const [x, y, w, h, gx0, gy0, gx1, gy1] of [[0, 0, f, H, 0, 0, f, 0], [W - f, 0, f, H, W, 0, W - f, 0], [0, 0, W, f, 0, 0, 0, f], [0, H - f, W, f, 0, H, 0, H - f]].slice(0, open)) { const q = g.createLinearGradient(gx0, gy0, gx1, gy1); q.addColorStop(0, '#000'); q.addColorStop(1, 'transparent'); g.fillStyle = q; g.fillRect(x, y, w, h); }
     }
+    if (this.skin) return this.skin(c);
     const { map } = this.ctx, corner = (u, v) => this.ctx.toLngLat(this.en(u, v)).toArray();
     // As a picture file in memory, not a live canvas: the map can put a picture back by itself after a phone has
     // taken the graphics memory away; a canvas it cannot.
@@ -406,7 +407,7 @@ class Place {
     }
     this.bins.clear();
     const leafy = this.trees.length ? forest(this.trees, this.root, M, this.walk) : null;
-    const palmy = this.palms.length ? palmGrove(this.palms, this.root, M, this.walk) : null;
+    const palmy = this.palms.length ? palmGrove(this.palms, this.root, M, this.walk, this.litePalms) : null;
     const kit = [];
     for (const [name, list] of this.models) {
       const model = await this.K.loadModel(name); model.updateMatrixWorld(true);
@@ -419,7 +420,7 @@ class Place {
       this.raise();
       for (const { g, y0, o } of meshes) { const a = g.attributes.position; for (let i = 0; i < o.length; i++) a.array[i * 3 + 1] = y0[i] + this.owners[o[i]][3]; a.needsUpdate = true; if (this.walk) g.computeBoundingSphere(); }
       cars?.((u, v) => this.ground(u, v)); for (const t of things) t((u, v) => this.ground(u, v));
-      leafy?.((u, v) => this.ground(u, v)); palmy?.((u, v) => this.ground(u, v));
+      leafy?.((u, v) => this.ground(u, v)); palmy?.((u, v) => this.ground(u, v)); for (const f of this.skins) f();
       for (const im of kit) { im.userData.list.forEach(([u, v, a, s], i) => im.setMatrixAt(i, X.compose(P.set(u, this.ground(u, v), -v), Q.setFromAxisAngle(Y, a), S.setScalar(s)).multiply(im.userData.m))); im.instanceMatrix.needsUpdate = true; }
     };
     await this.ctx.heights?.(700);
@@ -442,7 +443,7 @@ class Place {
         if (this.painted && map.getLayer(this.painted.id)) map.removeLayer(this.painted.id);
         if (this.painted && map.getSource(this.painted.id)) map.removeSource(this.painted.id);
         if (this.painted) URL.revokeObjectURL(this.painted.url);
-        this.board?.map.dispose(); this.board?.dispose();
+        this.board?.map.dispose(); this.board?.dispose(); this.drop?.();
       },
     };
   }
@@ -473,7 +474,7 @@ function treeShape(k, cards) {
   const bark = rgb('#6d5842');
   for (let i = 0; i < 6; i++) { const f = (j, rad, h) => { const a = (j / 6) * TAU; return put(q, [Math.cos(a) * rad, h, Math.sin(a) * rad], [Math.cos(a), 0, Math.sin(a)], bark); }; const a = f(i, 0.26, -0.6), b = f(i + 1, 0.26, -0.6), d = f(i + 1, 0.2, H - 0.5), e = f(i, 0.2, H - 0.5); q.ix.push(a, d, b, a, e, d); }
   const core = new THREE.IcosahedronGeometry(1, 0), cp = core.attributes.position;
-  for (const [x, y, z, w] of lobes) { const first = q.p.length / 3; for (let i = 0; i < cp.count; i++) { const v = [cp.getX(i), cp.getY(i), cp.getZ(i)]; put(q, [(x + v[0] * w * 0.86) * RX, H + (y + v[1] * w * 0.86) * RY, (z + v[2] * w * 0.86) * RX], v, rgb(v[1] < -0.2 ? '#1d2f13' : '#2f4a20')); q.ix.push(first + i); } }
+  for (const [x, y, z, w] of lobes) { const first = q.p.length / 3; for (let i = 0; i < cp.count; i++) { const v = [cp.getX(i), cp.getY(i), cp.getZ(i)]; put(q, [(x + v[0] * w * 0.72) * RX, H + (y + v[1] * w * 0.72) * RY, (z + v[2] * w * 0.72) * RX], v, rgb(v[1] < -0.2 ? '#3f5c2a' : '#4b6c33')); q.ix.push(first + i); } }
   for (let i = 0; i < cards; i++) {
     const y = 1 - 1.6 * r(), a = r() * TAU, s = Math.sqrt(Math.max(0, 1 - y * y)), o = [Math.cos(a) * s, y, Math.sin(a) * s], [lx, ly, lz, lw] = lobes[i % lobes.length], d = lw * r.in(0.86, 1.06);
     const m = [(lx + o[0] * d) * RX, H + (ly + o[1] * d) * RY, (lz + o[2] * d) * RX], z = r.in(0.55, 1.0);
@@ -500,8 +501,9 @@ function forest(trees, root, M, walk) {
 // A coconut palm, drawn here: a slim ringed trunk, a round crown of arching leaves from the young upright ones to the
 // old hanging ones, each with its two rows of leaflets as real shapes (no cut-out picture, so nothing flickers).
 // Two shapes, about 3,700 triangles each, in one piece: one draw per group of palms.
-function palmShape(k) {
-  const id = `palm${k}`;
+// `lite`: half the leaflets, twice as wide, for a place with many palms seen from the air on a phone.
+function palmShape(k, lite) {
+  const id = `palm${k}${lite ? 'lite' : ''}`;
   if (shapes.has(id)) return shapes.get(id);
   const r = dice(70 + k), p = [], n = [], c = [], ix = [], H = 7.7, lean = [0.55, 0.35][k];
   const put = (v, m, col) => { p.push(v.x, v.y, v.z); n.push(m.x, m.y, m.z); c.push(...col); return p.length / 3 - 1; };
@@ -512,9 +514,9 @@ function palmShape(k) {
     for (let i = 0; i <= N; i++) { const a = (i / N) * TAU, m = V(Math.cos(a), 0, Math.sin(a)), q = put(o.clone().addScaledVector(m, w), m, bark.map((x) => x * tone)); if (i && j) ix.push(q, q - 1, q - N - 2, q, q - N - 2, q - N - 1); } }
   // Coconuts, half hidden under the leaves.
   const nut = new THREE.IcosahedronGeometry(1, 1).attributes.position;
-  for (let i = 0; i < 4; i++) { const a = i * 1.6 + r(), o = V(Math.cos(a) * 0.23, H - 0.17 - r() * 0.12, Math.sin(a) * 0.23), col = rgb(r.pick(['#7d8a3c', '#94863f', '#7a5a34'])), f = p.length / 3; for (let j = 0; j < nut.count; j++) { const m = V(nut.getX(j), nut.getY(j), nut.getZ(j)); put(V(o.x + m.x * 0.125, o.y + m.y * 0.16, o.z + m.z * 0.125), m, col); ix.push(f + j); } }
+  for (let i = 0; i < (lite ? 0 : 4); i++) { const a = i * 1.6 + r(), o = V(Math.cos(a) * 0.23, H - 0.17 - r() * 0.12, Math.sin(a) * 0.23), col = rgb(r.pick(['#7d8a3c', '#94863f', '#7a5a34'])), f = p.length / 3; for (let j = 0; j < nut.count; j++) { const m = V(nut.getX(j), nut.getY(j), nut.getZ(j)); put(V(o.x + m.x * 0.125, o.y + m.y * 0.16, o.z + m.z * 0.125), m, col); ix.push(f + j); } }
   // Leaves: `age` 0 is the newest, straight up; 1 the oldest, hanging.
-  const LEAVES = 21, PAIRS = 24, STEPS = 8;
+  const LEAVES = 21, PAIRS = lite ? 11 : 24, STEPS = lite ? 4 : 8;
   for (let i = 0; i < LEAVES; i++) {
     const age = (i + 0.5) / LEAVES, a = i * 2.39996 + r.in(-0.15, 0.15), out = V(Math.cos(a), 0, Math.sin(a)), L = (2.7 + 1.35 * Math.sin(Math.min(1, age * 1.5) * 1.57)) * r.in(0.94, 1.06);
     const e0 = 1.38 - 1.5 * age ** 0.85 + r.in(-0.08, 0.08), bend = 0.75 + 0.75 * Math.sin(Math.min(1, age * 1.4) * 1.57) + r.in(-0.1, 0.1), side0 = V(-out.z, 0, out.x), twist = r.in(-0.35, 0.35);
@@ -525,7 +527,7 @@ function palmShape(k) {
     for (let j = 0; j <= STEPS; j++) { const [q, d] = at(j / STEPS), up = side0.clone().cross(d).normalize(), w = 0.045 * (1 - 0.85 * (j / STEPS)); if (up.y < 0) up.negate(); const x = put(q.clone().addScaledVector(side0, -w), up, rib); put(q.clone().addScaledVector(side0, w), up, rib); if (j) ix.push(x - 2, x - 1, x + 1, x - 2, x + 1, x); }
     for (let j = 0; j < PAIRS; j++) for (const k1 of [-1, 1]) {
       const s = 0.1 + 0.9 * ((j + 0.5 + r.in(-0.25, 0.25)) / PAIRS), [q, d] = at(s), up = side0.clone().cross(d).normalize(); if (up.dot(out) < 0 && up.y < 0) up.negate();
-      const l = (0.34 + 0.62 * Math.sin(Math.min(1, s * 1.5 + 0.12) * 2.2) - 0.3 * s * s) * r.in(0.88, 1.1), w = 0.062 * (0.8 + 0.35 * Math.sin(s * Math.PI));
+      const l = (0.34 + 0.62 * Math.sin(Math.min(1, s * 1.5 + 0.12) * 2.2) - 0.3 * s * s) * r.in(0.88, 1.1), w = (lite ? 0.125 : 0.062) * (0.8 + 0.35 * Math.sin(s * Math.PI));
       const dir = side0.clone().multiplyScalar(k1 * Math.cos(twist * s)).addScaledVector(d, 0.45 + 0.85 * s ** 2).addScaledVector(up, 0.24).normalize();
       const m1 = q.clone().addScaledVector(dir, l * 0.5), fall = dir.clone().addScaledVector(UP, -0.5 - 0.45 * age - r() * 0.2).normalize(), tip = m1.clone().addScaledVector(fall, l * 0.55);
       // Lit as part of a round crown, darker towards its heart, so it reads as one full head of leaves.
@@ -538,11 +540,11 @@ function palmShape(k) {
   shapes.set(id, g);
   return g;
 }
-function palmGrove(palms, root, M, walk) {
+function palmGrove(palms, root, M, walk, lite) {
   // Grouped like the trees: for a walk one set per 90 m square, so palms behind you are not drawn.
   const sets = new Map(); palms.forEach((t, i) => { const id = `${(i * 7 + (i >> 1)) % 2}|${walk ? `${Math.round(t[0] / 90)}/${Math.round(t[1] / 90)}` : ''}`; if (!sets.has(id)) sets.set(id, []); sets.get(id).push(t); });
   const X = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-  const parts = [...sets].map(([id, list]) => { const im = new THREE.InstancedMesh(palmShape(+id[0]), M.palm, list.length); im.frustumCulled = im.castShadow = im.receiveShadow = !!walk; root.add(im); return { list, im }; });
+  const parts = [...sets].map(([id, list]) => { const im = new THREE.InstancedMesh(palmShape(+id[0], lite), M.palm, list.length); im.frustumCulled = im.castShadow = im.receiveShadow = !!walk; root.add(im); return { list, im }; });
   return (ground) => { for (const { list, im } of parts) { list.forEach(([u, v, s], j) => im.setMatrixAt(j, X.compose(new THREE.Vector3(u, ground(u, v), -v), Q.setFromAxisAngle(Y, u * 2.4 + v), new THREE.Vector3(s, s, s)))); im.instanceMatrix.needsUpdate = true; if (walk) im.computeBoundingSphere(); } };
 }
 
@@ -757,6 +759,19 @@ const PROPS = {
     wheels(S, [-1.7, 1.65], 0.8, 0.35);
   } },
 };
+Object.assign(PROPS, {
+  bag: { solid: null, build(S) { slab(S, -0.13, -0.22, 0.13, 0.22, 0.05, 0.66, '#2f5d8a'); slab(S, -0.14, -0.23, 0.14, -0.19, 0.05, 0.66, '#24476a'); for (const y of [-0.12, 0.12]) slab(S, -0.02, y - 0.012, 0.02, y + 0.012, 0.66, 1.0, '#8f979c'); slab(S, -0.02, -0.13, 0.02, 0.13, 0.98, 1.01, '#2a2f33'); } },
+  bagRed: { solid: null, build(S) { slab(S, -0.14, -0.25, 0.14, 0.25, 0.05, 0.74, '#b8372e'); for (const y of [-0.12, 0.12]) slab(S, -0.02, y - 0.012, 0.02, y + 0.012, 0.74, 1.05, '#8f979c'); slab(S, -0.02, -0.13, 0.02, 0.13, 1.03, 1.06, '#2a2f33'); slab(S, 0.3, -0.18, 0.56, 0.2, 0, 0.42, '#c79a3a'); } },
+  trolley: { solid: null, build(S) { slab(S, -0.5, -0.3, 0.4, 0.3, 0.16, 0.2, '#aab2b6'); for (const y of [-0.28, 0.28]) S.pipe([-0.5, y, 0.18], [-0.62, y, 1.02], 0.018, '#aab2b6', 5); S.pipe([-0.62, -0.28, 1.02], [-0.62, 0.28, 1.02], 0.022, '#c8402e', 5); slab(S, -0.42, -0.24, 0.3, 0.24, 0.2, 0.5, '#3f6e57'); slab(S, -0.36, -0.2, 0.2, 0.2, 0.5, 0.74, '#7a4a35'); } },
+  cone: { solid: null, build(S) { slab(S, -0.2, -0.2, 0.2, 0.2, 0, 0.05, '#e8602c'); S.round(0, 0, 0.15, 0.03, 0.05, 0.72, '#e8602c', { n: 8, foot: false, dark: 1 }); S.round(0, 0, 0.11, 0.08, 0.3, 0.45, '#ffffff', { n: 8, foot: false, dark: 1 }); } },
+  tug: { solid: [1.4, 0.75], build(S) { S.box(-1.35, -0.72, 1.35, 0.72, 0.32, 0.92, '#e8b02c', N8); slab(S, -0.7, -0.6, 0.1, 0.6, 0.92, 1.12, '#2a2f33'); for (const x of [-0.72, 0.35]) for (const y of [-0.62, 0.62]) S.pipe([x, y, 0.9], [x, y, 2.0], 0.035, '#33383d', 5); slab(S, -0.85, -0.74, 0.5, 0.74, 1.98, 2.06, '#f4f2ec'); wheels(S, [-0.85, 0.85], 0.66, 0.3); } },
+  bagcart: { solid: [1.6, 0.8], build(S) { slab(S, -1.45, -0.75, 1.45, 0.75, 0.42, 0.54, '#5c666b'); for (const x of [-1.4, 1.4]) for (const y of [-0.7, 0.7]) S.pipe([x, y, 0.5], [x, y, 1.75], 0.03, '#d7dcdd', 5); slab(S, -1.5, -0.8, 1.5, 0.8, 1.74, 1.82, '#2f6fb0'); const c = ['#7a4a35', '#2f5d8a', '#b8372e', '#33383d', '#c79a3a', '#3f6e57']; for (let i = 0; i < 6; i++) slab(S, -1.3 + (i % 3) * 0.88, i < 3 ? -0.62 : 0.03, -0.5 + (i % 3) * 0.88, i < 3 ? -0.03 : 0.62, 0.54, 0.95 + ((i * 7) % 4) * 0.13, c[i]); S.pipe([1.45, 0, 0.45], [2.05, 0, 0.45], 0.03, '#33383d', 4); wheels(S, [-0.95, 0.95], 0.66, 0.2); } },
+  uld: { solid: [1.6, 1.2], build(S) { S.box(-1.55, -1.15, 1.55, 1.15, 0.1, 1.7, '#c3c9cc', { ...N8, side: 'ribs', bay: 0.8, tiles: 1, floor: 1.6 }); slab(S, -1.57, -1.17, 1.57, 1.17, 0.9, 1.05, '#2f6fb0'); } },
+  gpu: { solid: [1.2, 0.8], build(S) { S.box(-1.1, -0.7, 1.1, 0.7, 0.4, 1.45, '#f4f2ec', N8); slab(S, -1.12, -0.72, 1.12, 0.72, 0.75, 0.9, '#2c7a55'); wheels(S, [-0.7, 0.7], 0.6, 0.24); } },
+  belt: { solid: [3.3, 0.9], build(S) { S.box(-3, -0.8, 1.7, 0.8, 0.4, 0.85, '#e8b02c', N8); S.box(-2.8, 0.05, -1.7, 0.75, 0.85, 1.8, '#26313a', { ...N8, side: 'glass', top: '#e8b02c' }); S.quad('plain', [[-2.9, -0.7, 0.95], [3.7, -0.7, 2.45], [3.7, -0.05, 2.45], [-2.9, -0.05, 0.95]], '#2a2c2f'); for (const y of [-0.72, -0.03]) S.quad('plain', [[-2.9, y, 0.8], [3.7, y, 2.3], [3.7, y, 2.6], [-2.9, y, 1.1]], '#f4f2ec'); wheels(S, [-2.1, 0.9], 0.75, 0.34); } },
+  catering: { solid: [3.9, 1.25], build(S) { S.box(1.9, -1.15, 3.8, 1.15, 0.5, 1.6, '#f4f2ec', N8); S.box(1.95, -1.1, 3.6, 1.1, 1.6, 2.4, '#26313a', { ...N8, side: 'glass', top: '#f4f2ec' }); S.box(-3.8, -0.5, 3.6, 0.5, 0.55, 0.95, '#2a2c2f', N8); for (const k of [-1, 1]) for (const [a, b] of [[-2.9, 0.9], [0.9, -2.9]]) S.pipe([a, k * 0.75, 0.95], [b, k * 0.75, 2.6], 0.07, '#8f979c', 5); S.box(-3.8, -1.2, 1.7, 1.2, 2.6, 4.9, '#fbf7ee', N8); S.box(-3.82, -1.22, 1.72, 1.22, 3.1, 3.5, '#c8102e', N8); slab(S, 1.7, -1.1, 3.1, 1.1, 2.7, 2.8, '#8f979c'); wheels(S, [-2.7, 2.8], 1.0, 0.45); } },
+  firetruck: { solid: [4.4, 1.35], build(S) { S.box(-4.2, -1.3, 4.2, 1.3, 0.75, 2.2, '#c8102e', N8); S.box(-4.0, -1.25, 1.8, 1.25, 2.2, 3.1, '#c8102e', { ...N8, top: '#b9c0c2' }); S.box(1.8, -1.22, 4.0, 1.22, 2.2, 3.15, '#26313a', { ...N8, side: 'glass', top: '#c8102e' }); S.box(-4.22, -1.32, 4.22, 1.32, 1.35, 1.55, '#f6e04a', N8); for (const k of [-1, 1]) for (let i = 0; i < 3; i++) S.box(-3.6 + i * 1.7, k * 1.31 - 0.02, -2.2 + i * 1.7, k * 1.31 + 0.02, 1.65, 2.75, '#c3c9cc', { ...N8, side: 'ribs', bay: 0.6, tiles: 1, floor: 0.6 }); S.box(2.3, -0.8, 2.7, 0.8, 3.15, 3.35, '#1c5fa8', N8); S.pipe([2.6, 0, 3.4], [4.2, 0, 3.75], 0.09, '#e9ecec', 6); S.box(-4.1, -1.1, 4.1, 1.1, 0.5, 0.75, '#2a2c2f', N8); wheels(S, [-2.9, -1.5, 2.9], 1.05, 0.62); } },
+});
 const SMALL = new Map();
 const propParts = (S, name) => { if (!SMALL.has(name)) SMALL.set(name, parts(S, PROPS[name].build)); return SMALL.get(name); };
 const WALLS = ['#f3e2c2', '#f1c79b', '#e79f83', '#a6cfc3', '#8fc0d8', '#f5d77f', '#f3eee2', '#dba39b', '#b8d4a3'];
@@ -1492,5 +1507,296 @@ async function campus({ brg }, ctx, K) {
 }
 
 // For the tour's film (film3d.js): the trees and painted country around the places that have none of their own.
+// ---------------------------------------------------------------------------
+// Airport (user's yes to the shape: 2026-12-23). A typical example, not a design.
+// A Haitian look: one wide flared roof in clay red with a white fretwork edge, steep gingerbread gables over the doors,
+// open two-storey galleries, a glass hall behind, covered walkways to the planes. Tower, hangars, cargo, fire station.
+// Everything is laid out from the runway's line: u along it (0 = its middle), v away from it (0 = its centre line).
+// To move the airport: change the runway in data/airports.geojson. `side`: which side of the runway (-1 = left when
+// looking from its first point to its second), `mid`: where along it the terminal stands, `v`: how far from it.
+// ---------------------------------------------------------------------------
+export const AIR = { side: -1, mid: 300, v: 305, half: 430, back: 205, taxi: 150, gates: [-66, -22, 22, 66], plane: -58.8 };
+const soft = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+// An airliner of our own, 37.6 m long: round smooth body with windows, doors and a painted tail, swept wings with
+// tips turned up, engines with fans, wheels. Points along +x, stands on the ground at 0.
+const LIVERY = [['#14407e', '#c8102e'], ['#c8102e', '#14407e'], ['#0f7a78', '#f2b632']];
+export function airliner(k = 0) {
+  const id = `plane${k}`;
+  if (!shapes.has(id)) {
+    const [A, B] = LIVERY[k], CH = 3.75;
+    const body = { p: [], t: [], ix: [] }, rest = { p: [], c: [], ix: [] };
+    const X = [[18.8, 0.04, -0.5], [18.62, 0.36, -0.48], [18.2, 0.72, -0.42], [17.4, 1.12, -0.31], [16.4, 1.46, -0.19], [15.2, 1.74, -0.08], [13.8, 1.92, -0.01], [12.2, 1.98, 0], [6, 1.98, 0], [0, 1.98, 0], [-7.5, 1.98, 0], [-10, 1.9, 0.1], [-12.5, 1.62, 0.36], [-14.8, 1.22, 0.72], [-16.8, 0.8, 1.02], [-18.2, 0.44, 1.22], [-18.8, 0.14, 1.3]], N = 28;
+    // Around from the belly up the left side, over the top and down the right side; the picture has one half for each side.
+    X.forEach(([x, q, dh], j) => { for (let i = 0; i <= N + 1; i++) { const right = i > N / 2, n = right ? i - 1 : i, a = -Math.PI / 2 - (n / N) * TAU, h = (1 - Math.sin(a)) / 2; body.p.push(x, CH + dh + Math.sin(a) * q * 1.04, Math.cos(a) * q); body.t.push(right ? 0.5 + (0.5 * (x + 18.8)) / 37.6 : 0.5 - (0.5 * (x + 18.8)) / 37.6, 1 - (Math.acos(clamp(Math.sin(a), -1, 1)) / Math.PI)); if (j && i && i !== N / 2 + 1) { const o = (N + 2) * j + i, w = N + 2; body.ix.push(o, o - 1, o - w - 1, o, o - w - 1, o - w); } } });
+    const put = (pts, col) => { const f = rest.p.length / 3, c = rgb(col); for (const q of pts) { rest.p.push(...q); rest.c.push(...c); } return f; };
+    const quad = (pts, col) => { const f = put(pts, col); rest.ix.push(f, f + 1, f + 2, f, f + 2, f + 3); };
+    // Wings from sections: [span, front edge x, chord, height, thickness]; `up`: sections stacked upwards (fin).
+    const wing = (sec, col, side, up) => { const M = 9, prof = (t) => 0.62 * (Math.sqrt(t) * 1.5 - 0.65 * t - 0.85 * t * t), rows = sec.map(([y, x, c, h, th], j) => { const l = []; for (let i = 0; i < 2 * M; i++) { const top = i < M, t = top ? i / (M - 1) : 1 - (i - M) / (M - 1), z = (top ? 1 : -0.55) * Math.max(0, prof(t)) * th; l.push(up ? [x - t * c, y, z * side] : [x - t * c, h + z, -y * side]); } return put(l, typeof col === 'function' ? col(j) : col); }); for (let j = 1; j < rows.length; j++) for (let i = 0; i < 2 * M - 1; i++) { const a = rows[j - 1] + i, b = rows[j] + i; rest.ix.push(a, b, b + 1, a, b + 1, a + 1); } const e = rows.at(-1); for (let i = 1; i < 2 * M - 1; i++) rest.ix.push(e, e + i, e + i + 1); };
+    const lathe = (cx, cy, ch, rings, col, n = 22) => { const rows = rings.map(([x, q], j) => put(Array.from({ length: n + 1 }, (_, i) => [cx + x, ch + Math.sin((i / n) * TAU) * q, cy + Math.cos((i / n) * TAU) * q]), typeof col === 'function' ? col(j) : col)); for (let j = 1; j < rows.length; j++) for (let i = 0; i < n; i++) { const a = rows[j - 1] + i, b = rows[j] + i; rest.ix.push(a, b, b + 1, a, b + 1, a + 1); } };
+    for (const s of [-1, 1]) {
+      wing([[1.2, 4.1, 7.6, 2.75, 0.95], [6.2, 1.3, 4.7, 3.1, 0.6], [16.2, -4.1, 1.75, 3.85, 0.22], [16.8, -4.5, 1.45, 4.0, 0.16]], '#c9cfd3', s);
+      wing([[16.8, -4.5, 1.45, 4.0, 0.16], [17.15, -4.9, 1.2, 4.6, 0.13], [17.4, -5.7, 0.7, 6.1, 0.08]], A, s);
+      wing([[0.5, -13.3, 4.0, 4.85, 0.42], [6.2, -16.6, 1.5, 5.3, 0.14]], '#d6dbde', s);
+      const y = s * 5.75, z = 2.02; lathe(5.6, y, z, [[0, 0.9], [-0.05, 1.05], [-0.45, 1.13]], '#e4e8ea'); lathe(5.6, y, z, [[-0.45, 1.13], [-1.6, 1.17], [-2.9, 1.06], [-3.7, 0.88]], A); lathe(5.6, y, z, [[0, 0.9], [-0.9, 0.86], [-0.9, 0.3]], (j) => (j ? '#22262a' : '#aeb5b9')); lathe(5.6, y, z, [[-0.86, 0.3], [-0.55, 0.16], [-0.42, 0.02]], '#dfe3e5', 12); lathe(5.6, y, z, [[-3.4, 0.62], [-4.2, 0.5], [-4.8, 0.05]], '#6f777c', 14);
+      for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU, b = a + 0.2, f = (t, q, dx) => [4.78 + dx, z + Math.sin(t) * q, y + Math.cos(t) * q]; quad([f(a, 0.28, 0), f(b, 0.28, 0), f(b + 0.12, 0.84, 0.06), f(a + 0.12, 0.84, -0.04)], '#4b5359'); }
+      quad([[4.2, 3.0, y - 0.1], [-0.4, 3.35, y - 0.1], [-0.4, 2.75, y - 0.1], [3.4, 2.75, y - 0.1]], '#c9cfd3'); quad([[4.2, 3.0, y + 0.1], [-0.4, 3.35, y + 0.1], [-0.4, 2.75, y + 0.1], [3.4, 2.75, y + 0.1]], '#c9cfd3');
+      quad([[4.2, 3.0, y - 0.1], [4.2, 3.0, y + 0.1], [-0.4, 3.35, y + 0.1], [-0.4, 3.35, y - 0.1]], '#c9cfd3');
+    }
+    wing([[5.35, -10.3, 7.2, 0, 0.36], [6.2, -11.6, 6.1, 0, 0.34], [9, -13.9, 4.2, 0, 0.26], [11.7, -16.1, 2.3, 0, 0.16]], (j) => (j < 2 ? A : B), 1, true); wing([[5.35, -10.3, 7.2, 0, 0.36], [6.2, -11.6, 6.1, 0, 0.34], [9, -13.9, 4.2, 0, 0.26], [11.7, -16.1, 2.3, 0, 0.16]], (j) => (j < 2 ? A : B), -1, true);
+    // Wheels.
+    const wheel = (x, y, q, w) => { const n = 14, c = (t, e) => [x + Math.cos(t) * q, q + Math.sin(t) * q, y + e]; for (let i = 0; i < n; i++) { const a = (i / n) * TAU, b = ((i + 1) / n) * TAU; quad([c(a, -w), c(b, -w), c(b, w), c(a, w)], '#1b1c1e'); for (const e of [-w, w]) { quad([[x, q, y + e], c(a, e), c(b, e), [x, q, y + e]], '#2b2d30'); quad([[x, q, y + e * 1.05], [x + Math.cos(a) * q * 0.5, q + Math.sin(a) * q * 0.5, y + e * 1.05], [x + Math.cos(b) * q * 0.5, q + Math.sin(b) * q * 0.5, y + e * 1.05], [x, q, y + e * 1.05]], '#b9c0c4'); } } };
+    const leg = (x, y, top, w) => { for (const [a, b] of [[-w, -w], [w, w]]) { quad([[x + a, 0.4, y - w], [x + b, 0.4, y + w], [x + b, top, y + w], [x + a, top, y - w]], '#d3d8da'); quad([[x - a, 0.4, y - w], [x - b, 0.4, y + w], [x - b, top, y + w], [x - a, top, y - w]], '#d3d8da'); } };
+    for (const e of [-0.24, 0.24]) wheel(12.7, e, 0.38, 0.12); leg(12.7, 0, 2.1, 0.09); for (const s of [-1, 1]) { for (const e of [-0.42, 0.42]) wheel(-0.7, s * 3.8 + e, 0.58, 0.2); leg(-0.7, s * 3.8, 2.8, 0.13); }
+    const geo = (b) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); if (b.t) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.t, 2)); if (b.c) g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); g.setIndex(b.ix); g.computeVertexNormals(); return g; };
+    // The paint: left half of the picture is the left side (nose at its left end), right half the right side.
+    const map = picture(2048, 256, (g, W, H) => {
+      const half = W / 2, px = half / 37.6;
+      for (const right of [0, 1]) {
+        g.save(); if (right) { g.translate(half, 0); } g.beginPath(); g.rect(0, 0, half, H); g.clip();
+        const x = (m) => (right ? (m + 18.8) * px : (18.8 - m) * px), box = (a, b, y0, y1, c) => { g.fillStyle = c; g.fillRect(Math.min(x(a), x(b)), y0, Math.abs(b - a) * px, y1 - y0); };
+        g.fillStyle = '#fbfbf9'; g.fillRect(0, 0, half, H); g.fillStyle = '#c4cbd0'; g.fillRect(0, H * 0.74, half, H);
+        const sweep = (c, d) => { g.fillStyle = c; g.beginPath(); g.moveTo(x(-7 + d), H); g.quadraticCurveTo(x(-10.5 + d), H * 0.5, x(-13.5 + d), 0); g.lineTo(x(-19), 0); g.lineTo(x(-19), H); g.fill(); }; sweep(B, 1.1); sweep(A, 0);
+        for (let m = -12.6; m < 14; m += 0.53) if (Math.abs(m - 13.2) > 0.9) { box(m - 0.13, m + 0.13, H * 0.36, H * 0.425, '#23303a'); }
+        for (const m of [14.1, -14.2]) { g.strokeStyle = '#8b959b'; g.lineWidth = 1.6; g.strokeRect(Math.min(x(m - 0.42), x(m + 0.42)), H * 0.33, 0.84 * px, H * 0.26); } for (const m of [1.2, 2.2]) { g.strokeStyle = '#b4bcc0'; g.lineWidth = 1.2; g.strokeRect(Math.min(x(m - 0.28), x(m + 0.28)), H * 0.34, 0.56 * px, H * 0.17); }
+        box(9.5, 7.6, H * 0.66, H * 0.8, '#aeb6bb'); box(-6.4, -8.2, H * 0.66, H * 0.8, '#aeb6bb');
+        g.fillStyle = '#1d2830'; g.beginPath(); g.moveTo(x(17.35), H * 0.06); g.lineTo(x(17.6), H * 0.3); g.lineTo(x(16.2), H * 0.36); g.lineTo(x(15.7), H * 0.24); g.lineTo(x(16.3), H * 0.06); g.fill(); g.fillStyle = '#fbfbf9'; for (const m of [16.9, 16.35]) g.fillRect(x(m) - 1, 0, 2, H * 0.36);
+        g.fillStyle = A; g.font = '800 50px Archivo, Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.translate(x(7.6), H * 0.215); g.scale(1, 0.95); g.fillText('AYITI', 0, 0); g.restore(); g.restore();
+      }
+    }, { repeat: false, sharp: matchMedia('(max-width: 760px)').matches ? 1 : 2 });
+    shapes.set(id, [[geo(body), new THREE.MeshStandardMaterial({ map, roughness: 0.38, side: THREE.DoubleSide })], [geo(rest), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })]]);
+  }
+  const g = new THREE.Group(); for (const [q, m] of shapes.get(id)) { const o = new THREE.Mesh(q, m); o.frustumCulled = false; g.add(o); }
+  return g;
+}
+
+// The airport's own level: the runway and the platform as smooth planes just above the bumps of the height map, with
+// grass slopes down to the land. `level(u, v)` is the finished ground, `ground` the same with the land around it.
+function grading(S, ctx, len) {
+  const { mid, v: T, half: HW, back } = AIR, HL = len / 2 + 45, STEP = 10, n = Math.ceil((HL + 60) / STEP), SLOPE = 0.27, DROP = 2.2;
+  const raw = (u, v) => ctx.ground(S.en(u, v)), drop = (v) => DROP * soft((v - (T + 19)) / 8);
+  let key = null, prof = null;
+  const line = () => {
+    const now = `${ctx.scale()}/${raw(0, 0).toFixed(2)}`;
+    if (now === key) return prof;
+    key = now; let p = [];
+    for (let i = -n; i <= n; i++) { const u = i * STEP; let m = -1e9; for (let v = -40; v <= 40; v += 10) m = Math.max(m, raw(u, v)); if (Math.abs(u - mid) < HW + 10) for (let v = 50; v <= T + back; v += 10) m = Math.max(m, raw(u, v) + drop(v)); p.push(m); }
+    const over = (l, w, f) => l.map((_, i) => f(l.slice(Math.max(0, i - w), i + w + 1)));
+    p = over(p, 30, (l) => Math.max(...l)); for (let k = 0; k < 3; k++) p = over(p, 10, (l) => l.reduce((a, b) => a + b, 0) / l.length);
+    return (prof = p.map((h) => h + 0.3));
+  };
+  const along = (u) => { const p = line(), x = clamp(u / STEP + n, 0, 2 * n - 0.001), i = Math.floor(x); return p[i] + (p[i + 1] - p[i]) * (x - i); };
+  const gap = (u, v, a, b, c, d) => Math.hypot(Math.max(a - u, 0, u - c), Math.max(b - v, 0, v - d));
+  const out = (u, v) => Math.min(gap(u, v, -HL, -38, HL, 38), gap(u, v, mid - HW, 38, mid + HW, T + back));
+  const level = (u, v) => along(u) - drop(v) - SLOPE * out(u, v);
+  const inv = ([e, q]) => [e * S.U[0] + q * S.U[1], e * S.V[0] + q * S.V[1]];
+  const ground = (en) => { const [u, v] = inv(en), d = out(u, v); return d <= 0 ? along(u) - drop(v) : d > 90 ? ctx.ground(en) : Math.max(ctx.ground(en), level(u, v)); };
+  // All heights have to be there first: the runway is longer than the part of the map in view.
+  const ready = async () => { for (let k = 0; k < 40; k++) { let ok = true; for (let u = -n * STEP; u <= n * STEP; u += 150) for (const v of [-90, 60, 300, 600]) if (ctx.height(S.en(u, v)) === null) ok = false; if (ok) return; await new Promise((q) => setTimeout(q, 200)); } };
+  // How much of the painted surface shows: it melts away where its slope runs into the land.
+  const show = (u, v) => (out(u, v) <= 0 ? clamp((T + back - v) / 16, 0, 1) : clamp((level(u, v) - raw(u, v)) / 2.5, 0, 1));
+  return { level, ground, ready, HL, show };
+}
+
+async function airport({ brg, len }, ctx0, K) {
+  const S = new Place(ctx0, K, brg), r = (S.r = dice(61)), CLAY = '#b5523a', WHITE = '#fbf7ee', WOOD = '#c08a55', SUNNY = '#f2c66d', CORAL = '#e58a6a', SEA = '#3f8a8c', CREAM = '#f7ead0'; S.wild = '#5a6238';
+  const lay = grading(S, ctx0, len), ctx = (S.ctx = { ...ctx0, ground: lay.ground, heights: lay.ready }); await lay.ready();
+  const { mid } = AIR, T = AIR.v, HW = AIR.half, AV = AIR.back, small = !S.walk && matchMedia('(max-width: 760px)').matches, at = (x, y) => [mid + x, T + y];
+  const Z = 0.5, F2 = 5.6, EAVE = 10.6, XE = 97, bump = (x) => Math.exp(-((x / 36) ** 2)), ridge = (x) => 17.6 + 4.6 * bump(x), deep = (x) => 33 + 5 * bump(x), flare = (s) => s ** 1.28;
+  S.seat(mid, T, 0, 88, 14); S.tufts = []; S.litePalms = small;
+  // The hall: floor, glass between warm piers, solid coloured ends.
+  S.plinth(-88, -30, 88, 28, Z, '#cfc3ab');
+  S.box(-66, -20, 66, 18, Z, EAVE + 2, WHITE, { side: 'curtain', floor: 3.4, top: null });
+  for (const k of [-1, 1]) { S.box(k < 0 ? -86 : 66, -20, k < 0 ? -66 : 86, 18, Z, EAVE + 1, k < 0 ? SUNNY : CORAL, { side: 'rooms', floor: 5, top: null }); }
+  for (let i = 0; i <= 10; i++) { const x = -66 + i * 13.2, c = [SUNNY, CORAL, CREAM, SEA][i % 4]; for (const [a, b] of [[-20.5, -19.6], [17.6, 18.5]]) S.box(x - 0.9, a, x + 0.9, b, Z, EAVE + 1.5, c, { ...N8, top: null }); }
+  // Galleries on both long sides: an upper deck, slim white posts with curved brackets, railings.
+  const arch = (x, y, z, k, w = 2.3, h = 1.7) => { let p = [0, -h]; for (let i = 1; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2), q = [w * (1 - Math.cos(a)), -h * (1 - Math.sin(a))]; S.quad('plain', [[x + k * p[0], y, z + p[1]], [x + k * q[0], y, z + q[1]], [x + k * q[0], y, z], [x + k * p[0], y, z]], WHITE); p = q; } };
+  const N = 26, step = 172 / N;
+  for (const [y, wall] of [[27, 18], [-29, -20]]) {
+    S.box(-86, Math.min(y, wall), 86, Math.max(y, wall), F2 - 0.45, F2, '#efe4cb', N8); rail(S, -86, 86, y, F2, WHITE);
+    for (let i = 0; i <= N; i++) { const x = -86 + i * step; S.box(x - 0.2, y - 0.2, x + 0.2, y + 0.2, Z, EAVE + 0.1, WHITE, { ...N8, top: null }); for (const k of [-1, 1]) if (i + k >= 0 && i + k <= N) { arch(x, y, F2 - 0.4, k); arch(x, y, EAVE - 0.3, k); } }
+    S.box(-86, y - 0.16, 86, y + 0.16, EAVE - 0.3, EAVE + 0.1, WHITE, N8);
+  }
+  await S.breathe();
+  // Doors: departures on the left as you arrive, arrivals on the right. Wide sliding doors, a sign over each.
+  const DOORS = [[-62, 6], [-32, 6], [0, 12], [32, 6], [62, 6]];
+  for (const [x, w] of DOORS) for (const s of w > 6 ? [-4.4, 4.4] : [0]) { S.box(x + s - 2.5, 18.02, x + s + 2.5, 18.2, Z, Z + 3, '#7fa3b0', { ...N8, side: 'glass' }); S.box(x + s - 2.8, 18, x + s + 2.8, 18.4, Z + 3, Z + 3.3, SEA, N8); for (const d of [-2.65, -1.25, 0, 1.25, 2.65]) S.box(x + s + d - 0.06, 18.05, x + s + d + 0.06, 18.32, Z, Z + 3, WHITE, { ...N8, top: null }); }
+  for (const [x, text, bg] of [[62, 'Depa', '#14507a'], [32, 'Depa', '#14507a'], [-32, 'Arive', '#2c7a55'], [-62, 'Arive', '#2c7a55']]) { S.sign(text, x + 3.4, 27.35, x - 3.4, 27.35, F2 - 1.9, F2 - 0.55, { bg }); S.sign(text, x - 3.4, 27.2, x + 3.4, 27.2, F2 - 1.9, F2 - 0.55, { bg }); }
+  // The floor is level, the town side lies 2 m lower: a planted bank in front, wide steps up to the doors, a long
+  // ramp at each end for wheelchairs, prams and trolleys.
+  { const edges = [-68, ...DOORS.flatMap(([x, w]) => [x - w, x + w]), 68], LOW = Z - 2.3;
+    for (let i = 0; i < edges.length; i += 2) { const [a, b] = [edges[i], edges[i + 1]], n = Math.ceil((b - a) / 6); if (b - a < 1) continue; for (let j = 0; j < n; j++) { const x0 = a + ((b - a) * j) / n, x1 = a + ((b - a) * (j + 1)) / n; S.quad('plain', [[x0, 28.3, Z - 0.05], [x1, 28.3, Z - 0.05], [x1, 32.4, LOW], [x0, 32.4, LOW]], j % 2 ? '#5f8038' : '#567534', null, [1, 1, 0.8, 0.8]); for (let q = 0; q < 7; q++) S.tufts.push([x0 + (x1 - x0) * r(), 28.6 + r() * 3]); } S.block([[a, 28], [b, 28], [b, 32.2], [a, 32.2]], 0, 1.6); }
+    for (const [x, w] of DOORS) { for (let i = 0; i < 13; i++) { const y = 28.35 + i * 0.34, z = Z - (i + 1) * 0.17; S.box(x - w, 28, x + w, y, -6, z, i % 2 ? '#d8cbb0' : '#e2d6bd', { ...N8, sides: 'NEW' }); S.floor(x - w, y - 0.34, x + w, y, z); } for (const s of w > 6 ? [-1, 0, 1] : [-1, 1]) { const q = x + s * (w - 0.3); S.pipe([q, 28.1, Z + 0.95], [q, 32.3, LOW + 1], 0.035, '#8f979c', 6); for (const [y, z] of [[28.1, Z], [30.2, Z - 1.05], [32.3, LOW]]) S.pipe([q, y, z - 0.2], [q, y, z + 0.97], 0.03, '#8f979c', 5); } }
+    for (const k of [-1, 1]) { const n = 34, l = 21 / n; for (let i = 0; i < n; i++) { const a = k * (68 + i * l), b = k * (68 + (i + 1) * l), z = Z - ((i + 0.5) / n) * 2.25; S.floor(Math.min(a, b), 28, Math.max(a, b), 30.6, z); } const p = (x, y, z) => [k * x, y, z]; S.quad('plain', [p(68, 28, Z), p(89, 28, LOW + 0.03), p(89, 30.6, LOW + 0.03), p(68, 30.6, Z)], '#d8cbb0'); S.quad('plain', [p(68, 30.6, Z), p(89, 30.6, LOW), p(89, 30.6, LOW - 2), p(68, 30.6, LOW - 2)], '#cfc3ab'); S.quad('plain', [p(68, 28, LOW - 2), p(68, 30.6, LOW - 2), p(68, 30.6, Z), p(68, 28, Z)], '#cfc3ab'); for (const y of [28.1, 30.5]) { S.pipe(p(68, y, Z + 0.95), p(89, y, LOW + 1), 0.035, '#8f979c', 6); for (let i = 0; i <= 7; i++) { const z = Z - (i / 7) * 2.27; S.pipe(p(68 + i * 3, y, z), p(68 + i * 3, y, z + 0.97), 0.03, '#8f979c', 5); } } S.block([p(68, 30.5, 0), p(88, 30.5, 0), p(88, 30.7, 0), p(68, 30.7, 0)].map((q) => q.slice(0, 2)), 0, 2); }
+    for (const [x, y] of S.tufts) { const z = Z - ((y - 28.3) / 4.1) * 2.3; for (let k = 0; k < (S.walk ? 11 : 2); k++) {
+        const c = r.pick(['#d6453d', '#e8a92e', '#e27a9c', '#f4ead0', '#d6453d']), a = r() * TAU, X = x + (S.walk ? r.in(-0.9, 0.9) : 0), Yy = y + (S.walk ? r.in(-0.35, 0.35) : 0), zz = Z - ((Yy - 28.3) / 4.1) * 2.3;
+        if (!S.walk) { const C = Math.cos(a) * r.in(0.4, 0.7), D = Math.sin(a) * 0.5; S.quad('plain', [[X - C * 0.4, Yy - D * 0.4, z - 0.15], [X + C * 0.4, Yy + D * 0.4, z - 0.15], [X + C, Yy + D, z + 0.6], [X - C, Yy - D, z + 0.5]], k ? '#6d9440' : c); continue; }
+        const h = r.in(0.28, 0.5); for (let b = 0; b < 4; b++) { const q = a + b * 1.6, l = r.in(0.12, 0.24), C = Math.cos(q), D = Math.sin(q); S.quad('plain', [[X - D * 0.025, Yy + C * 0.025, zz - 0.05], [X + D * 0.025, Yy - C * 0.025, zz - 0.05], [X + C * l + D * 0.045, Yy + D * l - C * 0.045, zz + h * 0.62], [X + C * l * 1.5, Yy + D * l * 1.5, zz + h * 0.8]], b % 2 ? '#5d8438' : '#7ba648'); }
+        for (let b = 0; b < 2; b++) { const q = a + b * 1.57, C = Math.cos(q) * 0.07, D = Math.sin(q) * 0.07; S.quad('plain', [[X - C, Yy - D, zz + h], [X, Yy, zz + h - 0.06], [X + C, Yy + D, zz + h], [X, Yy, zz + h + 0.05]], c); } } } }
+  // The roof: four flared slopes, a wooden ceiling under the eaves, and a white fretwork edge.
+  const long = (k) => (t, s, d = 0) => { const x = t * (XE - 24 * s); return [x, k * deep(x) * (1 - s), EAVE + (ridge(x) - EAVE) * flare(s) + d]; };
+  const end = (k) => (t, s, d = 0) => { const x = k * (XE - 24 * s); return [x, t * deep(x) * (1 - s), EAVE + (ridge(x) - EAVE) * flare(s) + d]; };
+  for (const [f, n, len] of [[long(1), 36, 194], [long(-1), 36, 194], [end(1), 12, 66], [end(-1), 12, 66]]) {
+    const M = 7, q = (i, j, d) => f(-1 + (2 * i) / n, j / M, d);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < M; j++) { const a = (i / n) * (len / 2.4), b = ((i + 1) / n) * (len / 2.4); S.quad('ribs', [q(i, j), q(i + 1, j), q(i + 1, j + 1), q(i, j + 1)], CLAY, [[a, j / 3], [b, j / 3], [b, (j + 1) / 3], [a, (j + 1) / 3]]); if (j < 3) S.quad('plain', [q(i, j, -0.6), q(i + 1, j, -0.6), q(i + 1, j + 1, -0.6), q(i, j + 1, -0.6)], WOOD); }
+      S.quad('plain', [q(i, 0, -0.75), q(i + 1, 0, -0.75), q(i + 1, 0, 0.12), q(i, 0, 0.12)], WHITE);
+      const m = Math.round(len / n / 1.35), A = q(i, 0, -0.7), B = q(i + 1, 0, -0.7), at = (t, d) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t + d];
+      for (let k = 0; k < m; k++) S.quad('plain', [at(k / m, 0), at((k + 1) / m, 0), at((k + 0.72) / m, -0.55), at((k + 0.28) / m, -0.55)], WHITE);
+    }
+  }
+  S.foot([[-XE, -34], [XE, -34], [XE, 34], [-XE, 34]], EAVE); S.foot([[-60, -4], [60, -4], [60, 4], [-60, 4]], 21);
+  // The raised lantern along the ridge lets the heat out and daylight in.
+  for (let i = 0; i < 14; i++) { const a = -63 + i * 9, b = a + 9, za = ridge(a), zb = ridge(b), t = i / 2; for (const k of [-1, 1]) { S.quad('curtain', [[a, k * 3.4, za - 2], [b, k * 3.4, zb - 2], [b, k * 3.4, zb + 1.9], [a, k * 3.4, za + 1.9]], WHITE, [[t, 0], [t + 0.5, 0], [t + 0.5, 1], [t, 1]]); S.quad('ribs', [[a, k * 5, za + 1.6], [b, k * 5, zb + 1.6], [b, 0, zb + 3.7], [a, 0, za + 3.7]], CLAY, [[0, 0], [3.7, 0], [3.7, 1], [0, 1]]); S.quad('plain', [[a, k * 5, za + 1.35], [b, k * 5, zb + 1.35], [b, k * 5, zb + 1.72], [a, k * 5, za + 1.72]], WHITE); } }
+  for (const x of [-63, 63]) S.quad('plain', [[x, -3.4, ridge(x) - 2], [x, 3.4, ridge(x) - 2], [x, 3.4, ridge(x) + 2.3], [x, 0, ridge(x) + 3.6]], CREAM), S.quad('plain', [[x, -3.4, ridge(x) - 2], [x, 0, ridge(x) + 3.6], [x, -3.4, ridge(x) + 2.3]], CREAM);
+  // Steep gables over the doors, like the gingerbread houses: painted face, sunburst, white fretwork boards, a finial.
+  const gable = (x, w, rise, c, k) => {
+    const y = k * (deep(x) + 0.6), z = EAVE + 0.1, back = k * 4, o = 1.3, e = (o * rise) / w, front = y + k * 1.1;
+    S.quad('plain', [[x - w, y, z], [x + w, y, z], [x, y, z + rise]], c); S.quad('plain', [[x - w, y - k * 0.3, z - 0.7], [x + w, y - k * 0.3, z - 0.7], [x + w, y - k * 0.3, z + 0.1], [x - w, y - k * 0.3, z + 0.1]], WHITE);
+    for (const s of [-1, 1]) {
+      // Each strip ends where the main roof takes over, so nothing hangs below the ceiling.
+      const L = 9, edge = (t) => { const X = x + s * (w + o) * (1 - t), h = z - e + (rise + e + 0.15) * t, q = (h - EAVE) / (ridge(X) - EAVE), y = q <= 0 ? deep(X) - 0.4 : Math.max(4, deep(X) * (1 - Math.min(1, q) ** (1 / 1.28)) - 0.9); return [[X, front, h], [X, k * Math.abs(y), h]]; };
+      for (let i = 0; i < L; i++) { const [a, b] = edge(i / L), [d, c] = edge((i + 1) / L), l = (p) => Math.abs(front - p[1]) / 2.4; S.quad('ribs', [a, b, c, d], CLAY, [[0, (i * 1.6) / L], [l(b), (i * 1.6) / L], [l(c), ((i + 1) * 1.6) / L], [0, ((i + 1) * 1.6) / L]]); }
+      const P = (t, d) => [x + s * (w + o) * (1 - t), front + k * 0.05, z - e + (rise + e) * t + d], n = Math.round(w * 1.6); S.quad('plain', [P(0, -0.75), P(1, -0.75), P(1, 0.2), P(0, 0.2)], WHITE);
+      for (let i = 0; i < n; i++) S.quad('plain', [P(i / n, -0.72), P((i + 1) / n, -0.72), P((i + 0.75) / n, -1.35), P((i + 0.25) / n, -1.35)], WHITE);
+    }
+    const R = w * 0.5, cy = y + k * 0.08, cz = z + rise * 0.12; for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI, u = [Math.cos(a), Math.sin(a)], m = [-u[1] * 0.11, u[0] * 0.11]; S.quad('plain', [[x + m[0], cy, cz + m[1]], [x - m[0], cy, cz - m[1]], [x + u[0] * R - m[0], cy, cz + u[1] * R - m[1]], [x + u[0] * R + m[0], cy, cz + u[1] * R + m[1]]], WHITE); if (i) { const b = ((i - 1) / 10) * Math.PI, q = (t, d) => [x + Math.cos(t) * d, cy, cz + Math.sin(t) * d]; S.quad('plain', [q(b, R), q(a, R), q(a, R + 0.3), q(b, R + 0.3)], WHITE); S.quad('glass', [[x, cy - k * 0.04, cz], [q(b, R)[0], cy - k * 0.04, q(b, R)[2]], [q(a, R)[0], cy - k * 0.04, q(a, R)[2]]], '#5f8694'); } }
+    S.pipe([x, front, z + rise - 1.2], [x, front, z + rise + 2.2], 0.12, WHITE, 6);
+    for (const s of [-1, 1]) for (const d of [0, 1.1]) S.pipe([x + s * (w - 0.5 - d), y - k * 0.4, -7], [x + s * (w - 0.5 - d), y - k * 0.4, z], 0.2, WHITE, 8);
+  };
+  gable(0, 13, 12.4, SUNNY, 1); for (const [x, c] of [[-62, SEA], [-32, CORAL], [32, SEA], [62, CORAL]]) gable(x, 7.2, 8, c, 1);
+  gable(0, 10, 10, SUNNY, -1);
+  { const y = deep(0) + 0.8; S.sign('Ayewopò', 6.5, y, -6.5, y, EAVE - 1.6, EAVE + 0.4, { bg: '#14507a' }); S.sign('Ayewopò', -6, -y, 6, -y, EAVE - 1.6, EAVE + 0.4, { bg: '#14507a' }); }
+  await S.breathe();
+  if (S.walk) { // the gallery up close: ceiling, lamps, boards with flights, benches, planters
+    S.quad('plain', [[-86, 18.5, F2 - 0.46], [86, 18.5, F2 - 0.46], [86, 27, F2 - 0.46], [-86, 27, F2 - 0.46]], WOOD); for (let x = -79; x < 82; x += 6.6) { S.pipe([x, 22.6, F2 - 0.45], [x, 22.6, F2 - 0.95], 0.02, '#3d474d', 4); S.round(x, 22.6, 0.24, 0.08, F2 - 1.15, F2 - 0.92, '#33505c', { n: 10, foot: false }); S.round(x, 22.6, 0.01, 0.2, F2 - 1.13, F2 - 1.13, '#fff3cf', { n: 10, foot: false, dark: 1 }); }
+    for (const [x, l] of [[44, ['Okap  08:10', 'Okay  09:25', 'Jeremi  10:40', 'Jakmèl  11:15']], [-46, ['Pòdepè  08:30', 'Okap  09:05', 'Okay  10:20', 'Jeremi  11:50']]]) { S.box(x - 2.3, 18.5, x + 2.3, 18.7, Z + 1.1, Z + 3.5, '#1d2b35', N8); l.forEach((q, i) => S.sign(q, x + 2.15, 18.74, x - 2.15, 18.74, Z + 2.85 - i * 0.55, Z + 3.35 - i * 0.55, { bg: '#1d2b35', ink: '#ffd35c' })); }
+  }
+  for (const x of [-52, -42, -20, 20, 40, 52]) S.prop('bench', ...at(x, 20.2), Math.PI);
+  for (const x of [-56, -38, -14, 14, 38, 56]) S.prop('planter', ...at(x, 24.8));
+  // Covered walkways from the upper deck down to the door of each plane, open at the sides.
+  for (const g of AIR.gates) {
+    const x = g - 8.6, y0 = -29, y1 = -45.2, n = 4, zf = (t) => F2 - (F2 - 3.4) * t, P = (t) => y0 + (y1 - y0) * t;
+    const span = (A, B, za, zb, w) => { const d = Math.hypot(B[0] - A[0], B[1] - A[1]), s = [(-(B[1] - A[1]) / d) * w, ((B[0] - A[0]) / d) * w], q = (p, k, z) => [p[0] + s[0] * k, p[1] + s[1] * k, z]; S.quad('plain', [q(A, -1, za), q(B, -1, zb), q(B, 1, zb), q(A, 1, za)], '#d8c9a6'); for (const k of [-1, 1]) { S.quad('plain', [q(A, k, za - 0.4), q(B, k, zb - 0.4), q(B, k, zb + 0.95), q(A, k, za + 0.95)], CREAM); S.quad('ribs', [q(A, k * 1.45, za + 2.7), q(B, k * 1.45, zb + 2.7), q(B, 0, zb + 3.6), q(A, 0, za + 3.6)], CLAY, [[0, 0], [d / 2.4, 0], [d / 2.4, 1], [0, 1]]); S.quad('plain', [q(A, k * 1.46, za + 2.4), q(B, k * 1.46, zb + 2.4), q(B, k * 1.46, zb + 2.8), q(A, k * 1.46, za + 2.8)], WHITE); for (const [p, z] of [[A, za], [B, zb]]) S.pipe(q(p, k, z), q(p, k, z + 2.8), 0.07, WHITE, 6); } };
+    for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; span([x, P(a)], [x, P(b)], zf(a), zf(b), 1.5); if (i) S.pipe([x, P(a), -3], [x, P(a), zf(a) - 0.3], 0.28, WHITE, 8); }
+    span([x - 1.5, y1 + 0.2], [g - 2.3, y1 + 0.2], 3.4, 3.4, 1.4); S.pipe([x, y1, -3], [x, y1, 3.1], 0.34, WHITE, 8);
+    S.foot([[x - 1.8, y1], [x + 1.8, y1], [x + 1.8, y0], [x - 1.8, y0]], 7);
+  }
+  // Control tower: a tapering cream shaft with coloured bands in a round gallery, a glass room under a wide shady roof.
+  const tx = mid + 127, ty = T + 14; S.stand(tx, ty, 0, 8);
+  S.round(0, 0, 11, 11, -4, 0.45, '#cfc3ab', { n: 36, lid: '#dccfb4', foot: false }); S.round(0, 0, 7, 7, 0.45, 4.2, SUNNY, { n: 28, mat: 'rooms', turns: 3 }); for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; S.pipe([Math.cos(a) * 10, Math.sin(a) * 10, 0], [Math.cos(a) * 10, Math.sin(a) * 10, 4.1], 0.14, WHITE, 6); } S.round(0, 0, 11.6, 3.6, 4, 6.6, CLAY, { n: 32, mat: 'ribs', turns: 26, dark: 1 });
+  S.round(0, 0, 4.1, 3, 5, 29, CREAM, { n: 28 }); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU, c = Math.cos(a), k = Math.sin(a); S.pipe([c * 4.2, k * 4.2, 6], [c * 3.1, k * 3.1, 29], 0.17, i % 3 ? WHITE : CORAL, 5); }
+  S.round(0, 0, 3, 6.6, 28.4, 31.6, CREAM, { n: 32 }); S.round(0, 0, 7.4, 7.4, 31.6, 32, WHITE, { n: 32, lid: '#e4d9c0', foot: false }); for (const h of [32.6, 33.1]) S.round(0, 0, 7.3, 7.3, h, h + 0.07, WHITE, { n: 32, foot: false }); for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU; S.pipe([Math.cos(a) * 7.3, Math.sin(a) * 7.3, 32], [Math.cos(a) * 7.3, Math.sin(a) * 7.3, 33.1], 0.04, WHITE, 4); }
+  S.round(0, 0, 5, 5.9, 32, 36, '#7fa8b8', { n: 16, mat: 'glass', dark: 0.75 }); for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU; S.pipe([Math.cos(a) * 5.05, Math.sin(a) * 5.05, 32], [Math.cos(a) * 5.95, Math.sin(a) * 5.95, 36], 0.09, WHITE, 5); }
+  S.round(0, 0, 9.2, 9.2, 35.7, 36.2, WHITE, { n: 32, foot: false }); S.round(0, 0, 9.2, 5.2, 36.2, 37.5, CLAY, { n: 32, mat: 'ribs', turns: 24, dark: 1 }); S.round(0, 0, 5.2, 0.3, 37.5, 41.5, CLAY, { n: 32, mat: 'ribs', turns: 14, dark: 1 }); S.round(0, 0, 5.8, 9.2, 35.9, 35.7, WOOD, { n: 32, foot: false, dark: 1 }); S.pipe([0, 0, 41], [0, 0, 47], 0.1, WHITE, 6);
+  await S.breathe();
+  // Hangars: tall arched halls, open to the apron.
+  for (const [i, x] of [-222, -276].entries()) {
+    S.seat(...at(x, -8), 0, 25, 24); const W = 24, D = 23, H = 9.5, RISE = 7.5, n = 14, arc = (t) => [-W + 2 * W * t, H + Math.sin(t * Math.PI) * RISE]; S.plinth(-W - 0.6, -D - 1, W + 0.6, D + 0.6, 0.25, '#bdb6a6');
+    S.box(-W, D - 0.3, W, D, 0.25, H, CREAM, { side: 'ribs', bay: 1.2, tiles: 1, floor: 9, top: null }); for (const k of [-1, 1]) S.box(k < 0 ? -W : W - 0.3, -D, k < 0 ? -W + 0.3 : W, D, 0.25, H, i ? '#f1c79b' : CREAM, { side: 'ribs', bay: 1.2, tiles: 1, floor: 9, top: null });
+    for (let j = 0; j < n; j++) { const [a, za] = arc(j / n), [b, zb] = arc((j + 1) / n); S.quad('ribs', [[a * 1.03, -D - 1.6, za], [b * 1.03, -D - 1.6, zb], [b * 1.03, D + 0.8, zb], [a * 1.03, D + 0.8, za]], CLAY, [[0, j / 3], [0, (j + 1) / 3], [20, (j + 1) / 3], [20, j / 3]]); S.quad('plain', [[a, D - 0.1, H], [b, D - 0.1, H], [b, D - 0.1, zb], [a, D - 0.1, za]], CREAM); S.quad('plain', [[a * 1.03, -D - 1.62, za - 1.1], [b * 1.03, -D - 1.62, zb - 1.1], [b * 1.03, -D - 1.62, zb + 0.1], [a * 1.03, -D - 1.62, za + 0.1]], WHITE); }
+    for (const k of [-1, 1]) for (let j = 0; j < 2; j++) { const a = k * (W - 0.4 - j * 1.2), b = a - k * 7.4, y = -D - 0.3 - j * 0.35; S.box(Math.min(a, b), y - 0.12, Math.max(a, b), y + 0.12, 0.3, H + 1.2, j ? '#7fa9a8' : SEA, { ...N8, side: 'ribs', bay: 0.9, tiles: 1, floor: 9 }); }
+    S.box(-W, -D - 0.8, W, -D - 0.2, H + 0.8, H + 1.5, WHITE, N8); S.sign(`Anga ${i + 1}`, -5, -D - 1.7, 5, -D - 1.7, H + 3, H + 5.2, { bg: '#f7f3ea', ink: '#14507a' }); S.sign(`Anga ${i + 1}`, 5, D + 0.1, -5, D + 0.1, 6, 8, { bg: '#f7f3ea', ink: '#14507a' });
+    for (let j = 0; j < 4; j++) S.box(-W + 3 + j * 4.5, D - 4, -W + 6 + j * 4.5, D - 1, 0.25, 1.6 + (j % 2), ['#8a6b45', '#5f7f86', '#b9c0c2', '#c79a3a'][j], N8);
+    S.foot([[-W, -D], [W, -D], [W, D], [-W, D]], H + 4);
+  }
+  // Cargo hall: doors for lorries on the town side, containers on the apron side.
+  S.seat(...at(238, -14), 0, 42, 17); S.plinth(-41, -16, 41, 16, 0.9, '#b8b2a4'); S.box(-40, -15, 40, 15, 0.9, 9, '#ece2cb', { side: 'ribs', bay: 1.2, tiles: 1, floor: 8, top: null }); S.box(-40.1, -15.1, 40.1, 15.1, 7.4, 8.2, SEA, N8); S.gable(-40, -15, 40, 15, 9, 3.6, CLAY, { over: 1.8, wall: '#ece2cb' });
+  for (let i = 0; i < 9; i++) { const x = -34 + i * 8.5; for (const [y, c] of [[15.1, '#dfe5e6'], [-15.1, CORAL]]) { S.box(x - 1.9, y - 0.12, x + 1.9, y + 0.12, 0.95, 4.9, c, { ...N8, side: 'ribs', bay: 0.6, tiles: 1, floor: 1 }); S.box(x - 2.15, y - 0.08, x + 2.15, y + 0.08, 4.9, 5.2, '#33505c', N8); } }
+  for (const y of [18, -18]) S.box(-39, Math.min(y, y * 0.84), 39, Math.max(y, y * 0.84), 5.6, 5.85, WHITE, N8); S.sign('Kago', 5, 15.2, -5, 15.2, 6.2, 8.4, { bg: '#14507a' }); S.sign('Kago', -5, -15.2, 5, -15.2, 6.2, 8.4, { bg: '#14507a' });
+  for (const [x, c] of [[-25.5, '#c8102e'], [0, '#1c5fa8'], [17, '#2c7a55']]) { S.stand(...at(238 + x, 24.2), -Math.PI / 2, 1); S.feet.push([[[-1.3, -8.2], [1.3, -8.2]].flatMap(([a, b]) => [at(238 + x + a, 16.5), at(238 + x + a, 28.5)]), 3.9]); truckBody2(S, c); }
+  for (const [x, y] of [[210, -36], [214, -36], [218, -36], [210, -39.5], [262, -36], [266, -36], [266, -39.5], [270, -36]]) S.prop('uld', ...at(x, y));
+  // Fire station beside the taxiway, red doors to the runway.
+  S.seat(...at(384, -72), 0, 20, 10); S.plinth(-20, -10, 23, 10, 0.2, '#bdb6a6'); S.box(-19, -9, 13, 9, 0.2, 6.2, CREAM, { top: null }); S.hip(-19, -9, 13, 9, 6.2, 3.4, CLAY, 1.6); S.box(13, -4, 21.5, 4, 0.2, 13, SUNNY, { side: 'rooms', floor: 4.2, top: null }); S.hip(13, -4, 21.5, 4, 13, 2.8, CLAY, 1.1);
+  for (let i = 0; i < 4; i++) { const x = -15 + i * 8; S.box(x - 2.9, -9.15, x + 2.9, -8.95, 0.25, 4.7, '#c8102e', { ...N8, side: 'ribs', bay: 0.8, tiles: 1, floor: 1 }); S.box(x - 2.4, -9.2, x + 2.4, -9.1, 2.9, 3.6, '#2a3942', { ...N8, side: 'glass' }); for (const e of [-3.3, 3.3]) S.box(x + e - 0.2, -9.3, x + e + 0.2, -9, 0.2, 5.2, WHITE, N8); } S.sign('Ponpye', -8, -9.42, 2, -9.42, 4.95, 6.15, { bg: '#f7f3ea', ink: '#c8102e' });
+  for (const x of [369, 377]) S.prop('firetruck', ...at(x, -90.5), -Math.PI / 2);
+  // Planes and what serves them.
+  const jet = (x, y, a, k) => { const [u, v] = at(x, y), g = airliner(k); g.position.set(u, 0, -v); g.rotation.y = a; S.root.add(g); S.skins.push(() => { g.position.y = S.ground(u, v); }); if (S.walk) g.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = o.frustumCulled = true; }); S.stand(u, v, a); S.foot([[-18, -1], [18, -1], [18, 1], [-18, 1]], 4.6); for (const s of [-1, 1]) S.foot([[3, s * 1.5], [-3.5, s * 1.5], [-5.6, s * 17], [-4.2, s * 17]], 1.2); S.foot([[-13, -5.5], [-16, -5.5], [-16, 5.5], [-13, 5.5]], 2); };
+  AIR.gates.forEach((g, i) => jet(g, AIR.plane, Math.PI / 2, [0, 2, 1, 0][i])); jet(238, -74, Math.PI / 2, 1); jet(-249, -86, Math.PI / 2, 2);
+  const fuel = (x, y, a) => { S.stand(...at(x, y), a, 1); tanker(S, '#f2b632'); S.foot([[-7.2, -1.2], [4.4, -1.2], [4.4, 1.2], [-7.2, 1.2]], 3); };
+  AIR.gates.forEach((g, i) => {
+    const y = AIR.plane; if (i % 2 === 0) { S.prop('belt', ...at(g + 5.6, y - 7.4), Math.PI); S.prop('bagcart', ...at(g + 11, y - 9.6), 0.1); S.prop('bagcart', ...at(g + 14.5, y - 9.3), 0.1); S.prop('tug', ...at(g + 18, y - 9), 0.1); fuel(g + 13, y + 6.5, 0.2); } else { S.prop('belt', ...at(g + 5.6, y + 8.6), Math.PI); S.prop('catering', ...at(g + 6.2, y - 14.1), Math.PI); S.prop('uld', ...at(g + 12, y + 8.4)); S.prop('uld', ...at(g + 15.6, y + 8.4)); S.prop('gpu', ...at(g + 4, y + 17), 0.3); }
+    for (const [x, dy] of [[-18.5, -5], [18.5, -5], [-3, 20.5], [3, 20.5], [0, -20.5], [6, 4.8], [-6, 4.8]]) S.prop('cone', ...at(g + x, y + dy));
+    for (const [x, dy, a] of [[8, -8.8, 2.9], [8.6, 5.4, 1.2], [-3.2, 15, 0.4]]) S.staff(r.pick(['#e8602c', '#f6e04a']), [...at(g + x, y + dy), a]);
+  });
+  S.prop('belt', ...at(243.8, -66), Math.PI); S.prop('uld', ...at(250, -66)); S.prop('tug', ...at(-249, -62), Math.PI / 2); S.prop('gpu', ...at(-243, -68), 0.4);
+  // Town side: drop-off, taxis, buses, a round garden, the palm avenue, parking under solar roofs.
+  for (const k of [-1, 1]) for (const y of [96, 124]) { carport(S, ...at(k * 66, y), 0, 24, r, small ? 0.5 : 0.72); }
+  for (let y = 100; y < AV - 4; y += 13) for (const x of [-15.5, 0, 15.5]) S.palms.push([...at(x, y), r.in(0.95, 1.25)]);
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU; S.palms.push([...at(Math.cos(a) * 7.5, 74 + Math.sin(a) * 7.5), r.in(0.9, 1.15)]); } for (let i = 0; i < 20; i++) { const a = (i / 20) * TAU; S.prop('bush', ...at(Math.cos(a) * 11, 74 + Math.sin(a) * 11), a, 0.9); }
+  for (let x = -96; x <= 96; x += 12) if (Math.abs(x) > 20 && Math.abs(Math.abs(x) - 60) > 3) { S.palms.push([...at(x, 60), r.in(0.8, 1.1)]); S.prop('bush', ...at(x + 4, 60), x, 0.9); S.prop('bush', ...at(x + 8, 60.6), x + 1, 0.8); }
+  for (const x of [-50, -46, -18, -14, 14, 18, 46, 50]) S.prop('planter', ...at(x, 36.4)); for (let x = -75; x <= 90; x += 30) S.prop('lamp', ...at(x, 55.4), -Math.PI / 2); for (const x of [-102, -66, -30, 30, 66, 102]) for (const y of [81.5, 140.5]) S.prop('lamp', ...at(x, y), y < 100 ? Math.PI / 2 : -Math.PI / 2); for (let y = 100; y < AV; y += 26) for (const k of [-1, 1]) S.prop('lamp', ...at(k * 13.6, y + 6), k < 0 ? 0 : Math.PI);
+  for (const x of [-94, -88, -82, -76, -70, -52, -46]) S.car(...at(x, 43), 0, '#e3b23c'); // the taxi rank
+  for (const [x, c] of [[11, 1], [17, 3], [52, 0], [70, 4]]) S.car(...at(x, 43), 0, CARS[c]); for (const x of [39, 45.5]) S.prop('taptap', ...at(x, 43), 0); for (const x of [84, 98]) S.model('city-bus', ...at(x, 43.3), Math.PI / 2);
+  const post = (x, y, text, bg) => { S.stand(...at(x, y)); for (const e of [-1.2, 1.2]) S.pipe([e, 0, -0.5], [e, 0, 3.1], 0.05, '#3d474d', 6); S.sign(text, 1.4, 0.07, -1.4, 0.07, 2.4, 3.15, { bg }); S.sign(text, -1.4, -0.07, 1.4, -0.07, 2.4, 3.15, { bg }); };
+  post(-90, 39.4, 'Taksi', '#c98a12'); post(78, 39.4, 'Otobis', '#14507a'); post(-22, 83, 'Paking', '#14507a'); post(22, 83, 'Paking', '#14507a');
+  S.stand(...at(91, 38), 0, 3); S.box(-11, -1.7, 11, 1.7, 3, 3.25, CLAY, { ...N8, topMat: 'ribs' }); S.box(-11.05, -1.75, 11.05, 1.75, 2.85, 3.02, WHITE, N8); for (const x of [-10, -3.4, 3.4, 10]) S.pipe([x, -1.3, -1], [x, -1.3, 3], 0.09, WHITE, 8); S.foot([[-11, -1.7], [11, -1.7], [11, 1.7], [-11, 1.7]], 3); for (const x of [84, 90, 96]) S.prop('bench', ...at(x, 37), 0);
+  // The entrance arch over the avenue.
+  S.stand(...at(0, 188), 0, 14); for (const x of [-14, 14]) { S.box(x - 0.8, -0.8, x + 0.8, 0.8, -4, 6.6, SUNNY, { top: null }); S.hip(x - 0.9, -0.9, x + 0.9, 0.9, 6.6, 1.4, CLAY, 0.6); } S.box(-13.2, -0.35, 13.2, 0.35, 5.2, 6.4, WHITE, N8); S.sign('Ayewopò', 7, 0.4, -7, 0.4, 5.25, 6.35, { bg: '#14507a' }); S.sign('Bon vwayaj', -7, -0.4, 7, -0.4, 5.25, 6.35, { bg: '#14507a' });
+  const keep = (x, y) => (y < 66 && Math.abs(x) < 142) || Math.abs(x) < 25 || (Math.abs(x) < 126 && y > 40 && y < 82) || (Math.abs(x) < 112 && y > 78 && y < 144) || y < 62;
+  for (let i = 0; i < (small ? 300 : 620); i++) { const x = r.in(-HW + 6, HW - 6), y = r.in(20, AV - 4); if (!keep(x, y)) S.tree(...at(x, y), r.in(0.75, 1.5)); }
+  // People: travellers with bags, families waiting, staff.
+  for (const p of [[[-60, 88], [-60, 56], [-60, 36], [-62, 33], [-62, 24]], [[60, 88], [60, 56], [60, 36], [62, 33], [62, 24]], [[-30, 40], [-32, 33], [-32, 22]], [[6, 39], [4, 33], [4, 22]], [[-4, 22], [-5, 33], [-8, 39]], [[36, 38], [33, 33], [33, 21]], [[-80, 23], [-10, 23]], [[78, 22.6], [14, 22.6]], [[-78, 38.6], [70, 38.6]], [[64, 37.6], [-40, 37.6]], [[-20, 88], [-24, 80], [-32, 56], [-32, 40]], [[-78, -25], [70, -25]], [[90, 29.2], [68, 29.2]], [[-96, 110], [-30, 110], [-20, 84]], [[34, 110], [98, 110]]]) { S.person(...p.map(([x, y]) => at(x, y))); if (!small) S.person(...p.map(([x, y]) => at(x + 0.9, y + 0.4)).reverse()); }
+  for (let i = 0; i < (small ? 14 : 34); i++) { const g = r.pick([-56, -42, -26, -10, 12, 26, 42, 56]) + r.in(-3, 3), y = r() < 0.55 ? r.in(20.5, 26) : r.in(35, 39.5), a = r() * TAU; S.person([...at(g, y), a]); if (r() < 0.6) S.person([...at(g + Math.cos(a) * 1, y + Math.sin(a) * 1), a + Math.PI]); if (y > 34 && r() < 0.8) S.prop(r.pick(['bag', 'bagRed', 'trolley']), ...at(g + Math.cos(a + 1.5) * 0.6, y + Math.sin(a + 1.5) * 0.6), a); }
+  for (const x of [-68, 28, 68, -26]) S.prop('trolley', ...at(x, 34.5), 0.3 + x); for (const [x, y, a] of [[-6, 20.6, 1.5], [6, 20.6, 1.6], [-92, 38.6, 1.4], [82, 39, 1.2]]) S.staff('#14507a', [...at(x, y), a]);
+
+  // The painted ground, one drawing for the map and the walk.
+  const B0 = S.walk ? [mid - HW, -40, mid + HW, T + AV] : [mid - HW - 45, 38, mid + HW + 45, T + AV + 45], ROAD = '#4b4e52', PAVE = '#d3c6a8', TX = AIR.taxi, LINK = HW - 12;
+  const strip = (g, u0, u1) => { // the runway, between two points along it
+    const HL = len / 2, clip = (a, b, c, d, col) => { const x0 = Math.max(a, u0), x1 = Math.min(c, u1); if (x1 > x0) R(g, col, x0, b, x1, d); };
+    clip(-HL - 45, -30, HL + 45, 30, '#57595c'); clip(-HL - 20, -22.5, HL + 20, 22.5, '#3a3d42'); const W = '#ececec';
+    for (const v of [-21.5, 21.5]) clip(-HL, v - 0.45, HL, v + 0.45, W); for (let u = -HL + 80; u < HL - 80; u += 50) clip(u, -0.45, u + 30, 0.45, W);
+    for (const s of [-1, 1]) { const X = (a, b, c, d) => (s < 0 ? clip(-HL + a, b, -HL + c, d, W) : clip(HL - c, b, HL - a, d, W)); for (const v of [-15, -9, -3, 3, 9, 15]) X(0, v - 1.5, 30, v + 1.5); for (const u of [150, 300, 600]) for (const k of [-1, 1]) for (const v of [5, 8, 11]) X(u, Math.min(k * v, k * (v + 1.8)), u + 22.5, Math.max(k * v, k * (v + 1.8))); for (const k of [-1, 1]) X(400, Math.min(k * 6, k * 13), 445, Math.max(k * 6, k * 13)); }
+  };
+  if (!S.walk) S.skin = (c) => skin(S, c, B0, (u, v) => lay.level(u, v), [28, 34], null, null, lay.show);
+  const painted = S.paint('m3d-airport-terminal', B0, 2.2, 34, (g) => {
+    const B = (c, x0, y0, x1, y1) => R(g, c, mid + x0, T + y0, mid + x1, T + y1), line = (w, pts, c = ROAD) => { g.strokeStyle = c; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](...at(x, y))); g.stroke(); };
+    R(g, '#56652f', ...B0); speckle(g, r, ...B0, 26000, ['#3b4a24', '#77784a', '#4f5f2f', '#6a7a3c', '#465428'], 2);
+    // Airfield: runway, taxiway, apron.
+    if (S.walk) strip(g, mid - HW, mid + HW);
+    const y0 = TX + 11.5 - T, YB = '#e0b83a'; R(g, '#46494e', mid - LINK - 11.5, TX - 11.5, mid + LINK + 11.5, TX + 11.5); for (const k of [-1, 1]) R(g, '#46494e', mid + k * LINK - 11.5, 22.5, mid + k * LINK + 11.5, TX);
+    B('#5d6064', -330, y0, 330, -34); B('#54575b', 352, y0, 416, -82); B('#5d6064', -330, -34, -170, -30); if (!S.walk || !VIEW || VIEW[1] < T - 30) { speckle(g, r, mid - 330, T + y0, mid + 330, T - 34, 1500, ['#54575a', '#666a6d', '#6f7275'], 1.6); for (let x = -330; x <= 330; x += 7.5) dash(g, mid + x, T + y0, mid + x, T - 34, 0.08, 0, 0, '#4c4f52'); for (let y = y0; y < -34; y += 7.5) dash(g, mid - 330, T + y, mid + 330, T + y, 0.08, 0, 0, '#4c4f52'); }
+    line(0.5, [[-LINK, 30 - T], [-LINK, TX - T], [LINK, TX - T], [LINK, 30 - T]], YB); for (const x of [...AIR.gates, 238, -249]) { line(0.4, [[x, TX - T], [x, x === 238 ? -56 : x < -200 ? -66 : -41]], YB); if (Math.abs(x) < 100) for (const k of [-1, 1]) line(0.25, [[x + k * 20.5, -84], [x + k * 20.5, -44]], '#c8402e'); line(0.4, [[x - 3, -40.4], [x + 3, -40.4]], YB); }
+    for (const y of [-41.8, -34.6]) line(0.18, [[-150, y], [150, y]], '#ececec'); line(0.2, [[-330, -100], [330, -100]], '#c8402e');
+    // Terminal's paving, the tower's yard, the service road to the hangars and the cargo hall.
+    B(PAVE, -108, -34, 108, 41); if (!VIEW || VIEW[3] > T + 28) for (let x = -108; x < 108; x += 2) dash(g, mid + x, T + 28, mid + x, T + 41, 0.05, 0, 0, '#b7a988'); for (let y = 30; y < 41; y += 2) dash(g, mid - 108, T + y, mid + 108, T + y, 0.05, 0, 0, '#b7a988'); g.fillStyle = PAVE; g.beginPath(); g.arc(...at(127, 14), 17, 0, TAU); g.fill(); B(PAVE, 104, 8, 116, 20);
+    B('#565a5d', 192, 2, 284, 47); line(8, [[118, 52], [180, 52], [LINK, 52], [LINK, -34], [384, -58]]); line(8, [[-118, 52], [-160, 52], [-306, 52], [-306, -30]]); B('#6a6d70', -304, 16, -194, 50);
+    // The one-way loop in front, the round garden and the avenue.
+    line(13, [[-112, 47], [112, 47]]); line(8, [[-112, 47], [-120, 54], [-120, 66], [-110, 74], [-24, 74]]); line(8, [[112, 47], [120, 54], [120, 66], [110, 74], [24, 74]]);
+    g.fillStyle = ROAD; g.beginPath(); g.arc(...at(0, 74), 22, 0, TAU); g.fill(); B(ROAD, -12.4, 90, -3, AV); B(ROAD, 3, 90, 12.4, AV); if (!S.walk) { B(ROAD, -12.4, AV, -3, AV + 45); B(ROAD, 3, AV, 12.4, AV + 45); } B('#4a6a30', -3, 96, 3, AV); g.fillStyle = '#4f7032'; g.beginPath(); g.arc(...at(0, 74), 13, 0, TAU); g.fill(); g.strokeStyle = '#e4dfd0'; g.lineWidth = 0.4; g.stroke();
+    B('#565a5d', -106, 84, -26, 138); B('#565a5d', 26, 84, 106, 138); for (const k of [-1, 1]) { line(6, [[k * 12, 110], [k * 28, 110]]); for (const y of [96, 124]) for (let i = 0; i <= 24; i++) dash(g, mid + k * 66 - 33.6 + i * 2.8, T + y - 5, mid + k * 66 - 33.6 + i * 2.8, T + y + 5, 0.12, 0); }
+    dash(g, mid - 112, T + 47, mid + 112, T + 47, 0.2); for (const x of [-7.7, 7.7]) dash(g, mid + x, T + 96, mid + x, T + AV, 0.18); for (const y of [40.7, 53.3]) dash(g, mid - 108, T + y, mid + 108, T + y, 0.16, 0);
+    for (const k of [-1, 1]) { line(3, [[k * 60, 84], [k * 60, 78]], PAVE); line(3, [[k * 60, 70], [k * 60, 53.5]], PAVE); for (let i = 0; i < 7; i++) B('#e4e1d6', k * 60 - 1.6, 70.4 + i * 1.1, k * 60 + 1.6, 71 + i * 1.1); } for (const x of [-60, -32, 0, 32, 60]) for (let i = 0; i < 6; i++) B('#e4e1d6', x - 3 + i * 1.1, 40.8, x - 2.4 + i * 1.1, 53.4);
+  });
+  // On the map the runway is a strip of its own with its own picture; in the walk only the parts beyond the drawing.
+  { const HL = lay.HL + 40, c = document.createElement('canvas'), W = (c.width = 4096), H = (c.height = 256), g = c.getContext('2d'), ku = W / (2 * HL), kv = H / 150; g.setTransform(ku, 0, 0, -kv, HL * ku, 75 * kv); R(g, '#56652f', -HL, -75, HL, 75); speckle(g, r, -HL, -75, HL, 75, 5000, GRASS, 4); strip(g, -HL, HL); for (const k of [-1, 1]) R(g, '#46494e', mid + k * LINK - 11.5, 22.5, mid + k * LINK + 11.5, 38);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-out'; for (const [x, y, w, h, a, b, d, e] of [[0, 0, W, 34, 0, 0, 0, 34], [0, H - 34, W, 34, 0, H, 0, H - 34], [0, 0, 44, H, 0, 0, 44, 0], [W - 44, 0, 44, H, W, 0, W - 44, 0]]) { const q = g.createLinearGradient(a, b, d, e); q.addColorStop(0, '#000'); q.addColorStop(1, 'transparent'); g.fillStyle = q; g.fillRect(x, y, w, h); }
+    const lev = (u, v) => lay.level(u, v) - (Math.abs(u - mid) < HW + 60 && v > 38 ? (v - 38) * 0.4 : 0); // sinks away under the platform
+    if (!S.walk) await skin(S, c, [-HL, -75, HL, 75], lev, [Math.round(HL / 12), 0], [-75, -62, -50, -38, 0, 38, 50, 62, 75], null, lay.show); else await skin(S, c, [-HL, -75, HL, 75], (u, v) => lev(u, v) + 0.12, [Math.round(HL / 12), 0], [-75, -38, 0, 38, 75], [mid - HW + 4, mid + HW - 4]); }
+  S.start = [...at(-60, 87), -Math.PI / 2]; S.edge = [mid - 125, T + 14, mid + 125, T + AV - 6];
+  await painted;
+  // What drives: cars, a tap-tap and a bus round the loop, a baggage train between the planes.
+  const loop = S.route([[-7.7, 196], [-7.7, 98], [-15, 89], [-21, 78], [-30, 74], [-108, 74], [-118, 67], [-118, 56], [-108, 49], [108, 49], [118, 56], [118, 67], [108, 74], [30, 74], [21, 78], [15, 89], [7.7, 98], [7.7, 196], [-7.7, 196]].map(([x, y]) => at(x, y)));
+  const belt = S.route([[-140, -37.2], [140, -37.2], [-140, -37.2]].map(([x, y]) => at(x, y))), train = mover(S, (q) => { PROPS.tug.build(q); }, null), carts = [1, 2, 3].map(() => mover(S, (q) => PROPS.bagcart.build(q), null));
+  const cars = [{ go: drivenCar(S, CARS[4]), l: loop, s: 40, v: 7 }, { go: drivenCar(S, '#e3b23c'), l: loop, s: 230, v: 6.6 }, { go: mover(S, (q) => PROPS.taptap.build(q), [5.4, 2.3]), l: loop, s: 420, v: 6.2, long: 1 }, { go: drivenCar(S, CARS[0]), l: loop, s: 590, v: 7.2 }];
+  const drive = traffic(S, cars), air = (t) => { [train, ...carts].forEach((go, i) => { const [u, v, a] = belt(t * 4.2 + 200 - i * 3.45); go(u, v, S.ground(u, v) + 0.02, a); }); };
+  const done = await S.finish({ move: (t) => { drive(t); air(t); } });
+  return { ...done, ctx };
+}
+// A lorry seen from its own frame, as a building part (cab at +x).
+function truckBody2(S, c) { truckBody(S, c); }
+// A picture laid on a graded surface of its own instead of on the map's ground: `level(u, v)` gives its height.
+async function skin(S, c, [u0, v0, u1, v1], level, [nu, nv], rows = null, hole = null, show = null) {
+  const file = await new Promise((ok) => c.toBlob(ok)), img = new Image(), url = URL.createObjectURL(file); img.src = url; await img.decode(); c.width = 1;
+  const map = new THREE.Texture(img); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; map.needsUpdate = true;
+  const T = AIR.v, us = Array.from({ length: nu * 2 + 1 }, (_, i) => u0 + ((u1 - u0) * i) / (nu * 2)), vs = rows ?? [...new Set([v0, 60, 110, 170, 230, 280, T + 18, T + 20, T + 22, T + 24, T + 26, T + 28, 380, 440, 480, T + AIR.back - 16, T + AIR.back - 8, T + AIR.back, v1])];
+  const P = [], uv = [], N = [], ix = [], w = us.length; vs.forEach((v, j) => us.forEach((u, i) => { P.push(u, 0, -v); N.push(0, 1, 0); uv.push((u - u0) / (u1 - u0), (v - v0) / (v1 - v0)); if (i && j && !(hole && us[i - 1] > hole[0] && u < hole[1])) { const k = j * w + i; ix.push(k - w - 1, k - w, k, k - w - 1, k, k - 1); } }));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
+  if (show) g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array((P.length / 3) * 4).fill(1), 4));
+  const m = new THREE.Mesh(g, S.walk ? new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.96 }) : new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false, vertexColors: !!show })); m.frustumCulled = false; m.renderOrder = -3; S.root.add(m);
+  S.skins.push(() => { const a = g.attributes.position; for (let i = 0; i < a.count; i++) { const u = a.getX(i), v = -a.getZ(i); a.setY(i, level(u, v)); if (show) g.attributes.color.setW(i, show(u, v)); } a.needsUpdate = true; if (show) g.attributes.color.needsUpdate = true; });
+  const before = S.drop; S.drop = () => { before?.(); map.dispose(); m.material.dispose(); URL.revokeObjectURL(url); };
+}
+
 export const GROW = { forest, materials, dice, speckle, GRASS, DRY };
-export const BUILD = { town, farm, water, dam, clinic, drink, campus };
+export const BUILD = { town, farm, water, dam, clinic, drink, campus, airport };

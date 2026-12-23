@@ -10,9 +10,9 @@
 // heights above the ground at that point; the lens is the upright angle in degrees at the shape the shot was made for
 // (REF). Other screen shapes crop it, exactly as `object-fit: cover` crops the still picture of the same shot.
 import * as THREE from 'three';
-import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223a';
-import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261223a';
-import { GROW } from './places3d.js?v=20261223a';
+import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223b';
+import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261223b';
+import { GROW } from './places3d.js?v=20261223b';
 
 export const REF = { tall: 0.64, wide: 1.6 }; // width / height of the pictures in assets/tour
 const FAR = 16000, DEG = Math.PI / 180;
@@ -212,7 +212,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
 
   // --- the bridge of route 41: cap3d.js draws it over the stage, as it does over the map ------------------------------
   async function bridgeStage(opts) {
-    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261223a'), fetch('data/bridge41.json').then((r) => r.json())]);
+    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261223b'), fetch('data/bridge41.json').then((r) => r.json())]);
     let layer = null, base = 0; const data = [], gl = renderer.getContext(), M = new THREE.Matrix4(), P = new THREE.Matrix4();
     const map = {
       terrain: { exaggeration: 1 }, getZoom: () => 17, getCenter: () => ({ lng: meta.origin[0], lat: meta.origin[1] }), getCanvas: () => canvas, triggerRepaint() {}, on() {}, off() {}, getSource() {}, getLayer() {}, getPaintProperty() {}, setPaintProperty() {},
@@ -336,7 +336,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
   // --- the tunnel has a canvas of its own ---------------------------------------------------------------------------------
   async function tunnelStage() {
     const box = document.createElement('div'); box.className = 'film-tunnel'; host.append(box);
-    try { const m = await import('./tunnel3d.js?v=20261223a'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
+    try { const m = await import('./tunnel3d.js?v=20261223b'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
   }
 
   // --- building ahead, freeing behind ------------------------------------------------------------------------------------

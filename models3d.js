@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { t } from './i18n.js?v=20261223a';
+import { t } from './i18n.js?v=20261223b';
 
 const MODELS = 'assets/models/';
 const MIN_ZOOM = 14;
@@ -398,82 +398,17 @@ async function buildRail({ station, line, id = '' }, ctx) {
 // ---------------------------------------------------------------------------
 // Airport: an A320 lines up, rolls, lifts off and climbs away
 // ---------------------------------------------------------------------------
-async function buildAirport({ runway, item }, ctx) {
-  const plane = await loadModel('plane-a320');
-  const scene = new THREE.Scene();
-  lights(scene);
-  const P = placer(scene);
-  const a = ctx.toLocal(runway[0]), b = ctx.toLocal(runway[1]);
+async function buildAirport({ runway, item }, ctx0) {
+  // The runway, the graded ground, the terminal and everything round it: airport() in places3d.js, laid out from the
+  // runway's line. Here: only the plane that takes off.
+  const a = ctx0.toLocal(runway[0]), b = ctx0.toLocal(runway[1]);
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
   const rot = yaw(heading(dir[0], dir[1]));
-  const o = P.place(plane, new THREE.Matrix4());
-  // Runway surface: 45 m of asphalt with edge and dashed centre lines, painted onto the terrain as map layers
-  // (so it follows the ground exactly, under the plane).
-  const r = [dir[1], -dir[0]];
-  const ll = (u, v) => ctx.toLngLat([a[0] + dir[0] * u + r[0] * v, a[1] + dir[1] * u + r[1] * v]).toArray();
-  const W = 22.5;
-  ctx.map.addSource('m3d-runway', {
-    type: 'geojson',
-    data: {
-      type: 'FeatureCollection',
-      features: [
-        { type: 'Feature', properties: { k: 'surface' }, geometry: { type: 'Polygon', coordinates: [[ll(-20, -W), ll(len + 20, -W), ll(len + 20, W), ll(-20, W), ll(-20, -W)]] } },
-        { type: 'Feature', properties: { k: 'centre' }, geometry: { type: 'LineString', coordinates: [ll(60, 0), ll(len - 60, 0)] } },
-        { type: 'Feature', properties: { k: 'edge' }, geometry: { type: 'MultiLineString', coordinates: [[ll(0, -W + 1), ll(len, -W + 1)], [ll(0, W - 1), ll(len, W - 1)]] } },
-        // Threshold "piano keys" at both ends.
-        ...[0, len - 30].flatMap((u) => [-15, -9, -3, 3, 9, 15].map((v) => ({ type: 'Feature', properties: { k: 'key' }, geometry: { type: 'Polygon', coordinates: [[ll(u, v - 1.5), ll(u + 30, v - 1.5), ll(u + 30, v + 1.5), ll(u, v + 1.5), ll(u, v - 1.5)]] } }))),
-        // Touchdown-zone bars (150, 300 and 600 m in) and the two big aiming-point blocks (400 m in), from both ends.
-        ...[0, 1].flatMap((far) => {
-          const U = (u, l) => (far ? [len - u - l, len - u] : [u, u + l]);
-          const bar = ([u0, u1], v0, v1) => ({ type: 'Feature', properties: { k: 'key' }, geometry: { type: 'Polygon', coordinates: [[ll(u0, v0), ll(u1, v0), ll(u1, v1), ll(u0, v1), ll(u0, v0)]] } });
-          return [
-            ...[150, 300, 600].flatMap((u) => [-1, 1].flatMap((sgn) => [5, 8, 11].map((v) => bar(U(u, 22.5), sgn * v, sgn * (v + 1.8))))),
-            ...[-1, 1].map((sgn) => bar(U(400, 45), sgn * 6, sgn * 13)),
-          ];
-        }),
-      ],
-    },
-  });
-  const beforeId = ctx.map.getLayer('models-3d') ? 'models-3d' : undefined;
-  ctx.map.addLayer({ id: 'm3d-runway', type: 'fill', source: 'm3d-runway', minzoom: 12, filter: ['==', ['get', 'k'], 'surface'], paint: { 'fill-color': '#3a3d42', 'fill-opacity': 0.96 } }, beforeId);
-  ctx.map.addLayer({ id: 'm3d-runway-keys', type: 'fill', source: 'm3d-runway', minzoom: 13, filter: ['==', ['get', 'k'], 'key'], paint: { 'fill-color': '#ececec' } }, beforeId);
-  ctx.map.addLayer({ id: 'm3d-runway-lines', type: 'line', source: 'm3d-runway', minzoom: 13, filter: ['in', ['get', 'k'], ['literal', ['centre', 'edge']]], paint: { 'line-color': '#ececec', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 13, 0.3, 18, 3.5], 'line-dasharray': ['case', ['==', ['get', 'k'], 'centre'], ['literal', [6, 4]], ['literal', [1, 0]]] } }, beforeId);
-  // The rest of the airfield, on the terminal's side of the runway and beside the end the plane takes off
-  // from: paved shoulders, a taxiway with two links to the runway, an apron, and three planes parked on it.
-  // (No terminal building yet: that needs a model.)
-  const hubEN = item ? ctx.toLocal(item.geometry.coordinates) : [a[0] + r[0], a[1] + r[1]];
-  const SIDE = (hubEN[0] - a[0]) * r[0] + (hubEN[1] - a[1]) * r[1] < 0 ? -1 : 1;
-  const en = (u, v) => [a[0] + dir[0] * u + r[0] * v * SIDE, a[1] + dir[1] * u + r[1] * v * SIDE];
-  const strip = (u0, u1, v0, v1, c, o = 0.96) => ({ k: 'pad', ring: [en(u0, v0), en(u1, v0), en(u1, v1), en(u0, v1)], c, o });
-  const TAXI = 150, APRON = [300, 760, 173, 310]; // taxiway centre line (m from the runway's); apron u0, u1, v0, v1
-  const GATES = [400, 530, 660].map((u) => en(u, 245));
-  groundLayers(ctx, 'm3d-airport-ground', [
-    strip(-20, len + 20, W, W + 7.5, '#57595c'), strip(-20, len + 20, -W - 7.5, -W, '#57595c'),
-    strip(140, 920, TAXI - 11.5, TAXI + 11.5, '#46494e'),
-    strip(140, 163, W + 7.5, TAXI - 11.5, '#46494e'), strip(897, 920, W + 7.5, TAXI - 11.5, '#46494e'),
-    strip(...APRON, '#4d5055'),
-    { k: 'path', line: [en(151.5, W + 2), en(151.5, TAXI), en(908.5, TAXI), en(908.5, W + 2)], w: 0.5, c: '#e0b83a', o: 0.95 },
-    ...GATES.map((g, i) => ({ k: 'path', line: [en(400 + i * 130, TAXI), en(400 + i * 130, 262)], w: 0.4, c: '#e0b83a', o: 0.9 })),
-    ...[APRON[0] + 6, APRON[1] - 6].map((u) => ({ k: 'path', line: [en(u, APRON[2] + 6), en(u, APRON[3] - 6)], w: 0.4, c: '#ececec', o: 0.8 })),
-  ]);
-  const gateRot = yaw(heading(r[0] * SIDE, r[1] * SIDE)); // parked nose-in, facing away from the runway
-  const parked = GATES.map((g) => {
-    const o2 = P.place(plane, new THREE.Matrix4());
-    o2.rotation.y = gateRot;
-    const sh = shadowMesh('plane', 39, 39, 0.45);
-    scene.add(sh);
-    return { en: g, o: o2, sh };
-  });
-  let parkedAt = -1e9;
-  const park = () => {
-    if (performance.now() - parkedAt < 1500) return; // ground heights keep arriving for a while
-    parkedAt = performance.now();
-    for (const k of parked) {
-      k.o.position.set(k.en[0], ctx.ground(k.en), -k.en[1]);
-      layOnGround(k.sh, k.en, gateRot, ctx, 0.5, 14);
-    }
-  };
+  const { BUILD, AIR, airliner } = await import('./places3d.js?v=20261223b');
+  const term = await BUILD.airport({ brg: (Math.atan2(dir[0], dir[1]) * 180) / Math.PI + (AIR.side < 0 ? 0 : 180), len }, ctx0, KIT);
+  const { scene, ctx } = term;
+  const o = new THREE.Group(), plane = airliner(0); plane.rotation.y = -Math.PI / 2; o.add(plane); scene.add(o); // this one points along +Z
   const ACC = 1.6, VR = 75, CLIMB_V = 80, CLIMB_RATE = 9; // m/s², m/s, m/s, m/s
   const HOLD = 14, tRoll = VR / ACC, dRoll = (VR * VR) / (2 * ACC), CLIMB = 45, GAP = 8;
   const cycle = HOLD + tRoll + CLIMB + GAP;
@@ -484,8 +419,10 @@ async function buildAirport({ runway, item }, ctx) {
   return {
     scene,
     t0: 4,
+    place: term.place,
+    free: () => { term.free?.(); shadow.geometry.dispose(); shadow.material.dispose(); },
     update(time) {
-      park();
+      term.update(time);
       let t = ctx.reducedMotion ? 0 : time % cycle, d = 0, alt = 0, pitch = 0;
       if (t < HOLD) d = 0;
       else if ((t -= HOLD) < tRoll) d = 0.5 * ACC * t * t;
@@ -500,8 +437,8 @@ async function buildAirport({ runway, item }, ctx) {
       o.visible = shadow.visible = true;
       const s = start + d;
       const p = [a[0] + dir[0] * s, a[1] + dir[1] * s];
-      const ground = ctx.ground(a); // the climb-out is measured from the runway, not the hills below it
-      o.position.set(p[0], (alt ? ground : Math.max(0, ctx.ground(p))) + alt, -p[1]);
+      const off0 = start + dRoll, ground = ctx.ground([a[0] + dir[0] * off0, a[1] + dir[1] * off0]); // the climb-out is measured from the runway, not the hills below it
+      o.position.set(p[0], (alt ? ground : ctx.ground(p)) + alt, -p[1]);
       o.quaternion.copy(q1.setFromAxisAngle(Y, rot)).multiply(q2.setFromAxisAngle(X, -pitch));
       // Its shadow stays on the ground: it slides away from the sun, spreads and fades as the plane climbs.
       const off = alt * SHADOW_LEN;
@@ -739,7 +676,7 @@ async function buildShip({ dock, sea }, ctx) {
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
 export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261223a').then((m) => m.BUILD[type](site, ctx, KIT));
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261223b').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: buildShip, town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 
 // ---------------------------------------------------------------------------

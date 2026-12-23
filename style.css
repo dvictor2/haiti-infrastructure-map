@@ -98,6 +98,7 @@ body.resizing .edge-tab { transition: none; }
 .page-head { display: flex; align-items: center; gap: 12px; padding: 22px 0 6px; }
 .page-head h2 { flex: 1; font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; }
 .lead { color: var(--ink-2); font-size: 16px; line-height: 1.45; max-width: 60ch; }
+#detail .lead + .lead { margin-top: 8px; }
 h3 { margin: 30px 0 12px; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 .block { margin-top: 30px; }
 .block > h3:first-child, .block-head h3 { margin-top: 0; }
@@ -590,7 +591,7 @@ body.in-tunnel .maplibregl-control-container { visibility: hidden; }
 .pictured .cover { margin-top: 0; }
 .cover-pic { position: relative; display: block; width: 100%; aspect-ratio: 2.1; overflow: hidden; background: #a9c0c6; }
 .cover-pic .pic { transition: opacity 0.35s, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.cover-pic:hover .pic { transform: scale(1.03); }
+button.cover-pic:hover .pic { transform: scale(1.03); }
 .cover-pic:focus-visible { outline-offset: -5px; outline-color: #fff; box-shadow: inset 0 0 0 9px var(--blue); }
 .cover-foot { position: absolute; left: 24px; right: 24px; bottom: 12px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .cover-foot small { padding: 4px 9px 5px; border-radius: 6px; background: rgb(20 23 28 / 0.78); color: #fff; font-size: 13px; line-height: 1.25; }

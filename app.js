@@ -1,9 +1,9 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223a';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223a';
-import { PLANNED, picOf, picOfKind, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223a';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223b';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223b';
+import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223b';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -527,7 +527,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223a`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223b`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1203,7 +1203,7 @@ const STATION_VIEW = [44, -236, -2.45];
 const canWalk = (key) => key === 'station' || MODEL_PLACES.some((m) => m.walk && m.type === key);
 // The large picture on top of a page, with the page's own Back, share and close on it.
 const coverOf = (key, name) => cover(key, { icon: ico(canWalk(key) ? 'walk' : { tunnel: 'train', bridge: 'train' }[key] ?? 'mountain'), label: t(canWalk(key) ? 'walk.go' : { tunnel: 'cap3d.ride', bridge: 'cap3d.ride' }[key] ?? 'btn.view3d'), top: name == null ? '' : headTop(name) });
-const headOf = (key, name) => (key ? `<header class="place-head pictured">${coverOf(key, name)}` : `<header class="place-head">${headTop(name)}`);
+const headOf = (key, name, look = false) => (key ? `<header class="place-head pictured">${look ? cover(key, { top: headTop(name) }) : coverOf(key, name)}` : `<header class="place-head">${headTop(name)}`);
 // A tap on a picture: walk in where one can walk, else the ride or the 3D view of the place we have built.
 function openPic(key) {
   if (canWalk(key)) return startWalk(key === 'station' ? 'town' : key, key === 'station' ? STATION_VIEW : null, { stay: true });
@@ -1584,7 +1584,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261223a')
+  import('./tunnel3d.js?v=20261223b')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1596,7 +1596,7 @@ function openTunnel(sec) {
 // ---------------------------------------------------------------------------
 let walk = null; // what is on screen
 let walkGo = null; // where the last walk was asked for: { type, start: [u, v, direction] | null }
-const walkable = (id) => MODEL_PLACES.find((m) => m.walk && m.item === id);
+const walkable = (id) => MODEL_PLACES.find((m) => m.walk && (m.item ?? m.place) === id);
 function startWalk(type, start = null, { stay = false } = {}) { // stay: closing it comes back to the page it was opened from
   modelPlaces ??= plan && dev ? resolveModelPlaces() : null;
   const place = modelPlaces?.find((p) => p.type === type);
@@ -1665,7 +1665,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261223a')
+  const load = (start) => import('./walk3d.js?v=20261223b')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -2596,7 +2596,8 @@ function devWhyBase(p) {
   }
   if (['airportNew', 'airportHub'].includes(p.kind)) v.runway = p.runway?.toLocaleString(locale());
   if (p.kind === 'airportNew' && p.capital) return t('why.airportCapital', v);
-  if (p.kind === 'runway') return t('why.runway', { ...v, runway: p.runway?.toLocaleString(locale()) });
+  // The national airport's runway was moved off the houses, so it is not simply the flattest strip any more.
+  if (p.kind === 'runway') return t(p.id === 'd9026' ? 'why.runway.moved' : 'why.runway', { ...v, runway: p.runway?.toLocaleString(locale()) });
   return t(`why.${p.kind}`, v);
 }
 
@@ -2668,7 +2669,7 @@ function renderDevDetail(f) {
   const facts = devFacts(p);
   const el = $('#detail');
   el.innerHTML = `
-    ${headOf(picOf(p), devName(p))}<h2>${esc(devName(p))}</h2><p class="sub" style="--c:${devColorOf(p)}"><span class="ico-c">${devIco(p)}</span>${esc(t(`theme.${p.theme}`)[0])}</p></header>
+    ${headOf(picOf(p), devName(p), lookOnly(p.kind))}<h2>${esc(devName(p))}</h2><p class="sub" style="--c:${devColorOf(p)}"><span class="ico-c">${devIco(p)}</span>${esc(t(`theme.${p.theme}`)[0])}</p></header>
     <div class="actions">
       ${walkable(p.id) ? `<button class="btn primary" id="btnWalk">${ico('walk')} ${t('walk.here')}</button>` : ''}
       ${hasView(p) ? `<button class="btn ${walkable(p.id) ? '' : 'primary'}" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
@@ -2677,6 +2678,7 @@ function renderDevDetail(f) {
     </div>
     <div class="badges"><span class="badge ${p.status}">${statusLabel(p)}</span></div>
     <p class="lead">${esc(devWhy(p))}</p>
+    ${p.id === 'd9025' ? `<p class="lead">${esc(t('why.airportHub.site'))}</p>` : ''}
     ${facts.length ? `<div class="facts">${facts.map(([v, k]) => factHTML(v, esc(k), k === t('fact.dept') && v === p.dept ? 'dept' : null, '', k === t('fact.dept') ? 'mapf' : null)).join('')}</div>` : ''}
     ${p.status === 'proposed' ? `<p class="source">${esc(t('dev.screening'))}</p>` : ''}
     ${p.status === 'potential' ? `<p class="source">${esc(t('dev.potentialNote'))}</p>` : ''}
@@ -3255,7 +3257,7 @@ const PAGES = {
       const inDepts = k.includes('~') && !dept ? new Set(feats.map((f) => f.properties.dept).filter(Boolean)).size : 0;
       const types = g?.types && !k.includes('~') ? groupTypes(g, feats) : [];
       const picture = k.startsWith('kind-') ? picOfKind(k.slice(5)) : /^(cat-station|stations|g-stations)$/.test(k) ? 'station' : null;
-      return `${headOf(picture, title)}<h2>${esc(title)}</h2>
+      return `${headOf(picture, title, lookOnly(k.slice(5)))}<h2>${esc(title)}</h2>
         <p class="sub">${up ? `${esc(up)} · ` : ''}${t('coll.count', { n: feats.length })}${km ? ` · ${fmtKm(km)}` : ''}${inDepts ? ` · ${t('grp.inDepts', { n: inDepts })}` : ''}</p></header>
         ${note ? `<p class="lead">${esc(note)}</p>` : ''}
         ${types.length > 1 ? `<h3>${t('grp.types')}</h3><div class="chips" id="typeChips">${types.map(([kind, n]) => `<button class="chip type-chip kind-chip" data-kind="${kind}" style="--c:${KIND_STYLE[kind]?.c ?? groupColor(g)}">${typeIco(g, kind)}${esc(t(`kind.${kind}`))}<small>${n}</small></button>`).join('')}</div>` : ''}
@@ -3734,7 +3736,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261223a').then((m) => {
+  import('./tour.js?v=20261223b').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -4319,8 +4321,9 @@ function syncBuildings() {
 const MODEL_SITE = { station: 'Gonaïves · Porte Saint-Marc', line: 'Saint-Marc to Gonaïves', view: { center: [-72.67594, 19.4296], zoom: 18.4, bearing: 215, pitch: 68 } };
 const MODEL_PLACES = [
   { type: 'rail', name: MODEL_SITE.station, view: MODEL_SITE.view },
-  // The airport's view is worked out from the runway in resolveModelPlaces (over the apron, looking up the runway).
-  { type: 'airport', kind: 'airportHub', at: [-72.4917, 19.0917], view: { zoom: 16.9, pitch: 68 } },
+  // The airport's view is worked out from the runway in resolveModelPlaces (the terminal, its planes and its square).
+  // `place` is its plan item, `walk` counts from the middle of the runway, like the drawing in places3d.js.
+  { type: 'airport', kind: 'airportHub', place: 'd9025', at: [-72.50473, 19.10092], view: { zoom: 17.2, pitch: 62 }, walk: [175, 319, 425, 504] },
   { type: 'wind', kind: 'wind', at: [-72.06375, 18.59542], view: { zoom: 15.9, bearing: 265, pitch: 72 } },
   { type: 'solar', kind: 'solar', at: [-72.64708, 19.35375], view: { zoom: 18, bearing: 20, pitch: 56 } },
   { type: 'ship', kind: 'port', at: [-72.3502, 18.55687], dock: [-72.3555, 18.5565], sea: [-72.383, 18.5617], seaLevel: true, view: { center: [-72.3566, 18.5567], zoom: 17.3, bearing: 40, pitch: 66 } },
@@ -4366,8 +4369,7 @@ function resolveModelPlaces() {
       const rw = dev.features.filter((f) => f.properties.kind === 'runway').sort((a, b) => d2(a.geometry.coordinates[0], p.at) - d2(b.geometry.coordinates[0], p.at))[0];
       if (!hub || !rw) return null;
       const [a, b] = [rw.geometry.coordinates[0], rw.geometry.coordinates.at(-1)];
-      // Frame the apron (which models3d.js paints 300-760 m along the runway, on the terminal's side), looking
-      // up the runway and a little toward the apron, so the take-off runs away through the picture.
+      // Frame the terminal, which stands 300 m past the middle of the runway and 300 m to its side, seen at an angle from there.
       const mLat = 110540, mLng = 111320 * Math.cos((a[1] * Math.PI) / 180);
       const d = [(b[0] - a[0]) * mLng, (b[1] - a[1]) * mLat], len = Math.hypot(d[0], d[1]);
       const dir = [d[0] / len, d[1] / len], right = [dir[1], -dir[0]];
@@ -4375,9 +4377,9 @@ function resolveModelPlaces() {
       const side = ((h[0] - a[0]) * mLng) * right[0] + ((h[1] - a[1]) * mLat) * right[1] < 0 ? -1 : 1;
       const at = (u, v) => [a[0] + (dir[0] * u + right[0] * v * side) / mLng, a[1] + (dir[1] * u + right[1] * v * side) / mLat];
       const up = (Math.atan2(dir[0], dir[1]) * 180) / Math.PI;
-      // A phone's picture is tall and narrow: stand behind the plane and look up the runway.
-      const view = PHONE.matches ? { ...p.view, center: at(260, 25), zoom: 16.7, bearing: up + side * 14 } : { ...p.view, center: at(430, 110), bearing: up + side * 32 };
-      return { ...p, view, center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], radius: 0.07, runway: [a, b], item: hub };
+      // A phone's picture is tall and narrow: stand a little further back.
+      const view = { ...p.view, center: at(len / 2 - 300 * side, 300), bearing: up - side * 60, ...(PHONE.matches ? { zoom: 16.5 } : {}) };
+      return { ...p, view, brg: up + (side < 0 ? 0 : 180), center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], radius: 0.07, runway: [a, b], item: hub };
     }
     const f = nearest(p.kind, p.at);
     if (!f) return null;
@@ -4399,13 +4401,13 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261223a')
+  import('./models3d.js?v=20261223b')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
       // and train. Up close, that one name steps aside.
       map.setPaintProperty('labels-lines', 'text-opacity', ['step', ['zoom'], 1, 16.5, ['case', ['==', ['get', 'name'], MODEL_SITE.line], 0, 1]]);
-      map.setPaintProperty('dev-labels', 'text-opacity', ['step', ['zoom'], 1, 15.5, ['case', ['in', ['get', 'id'], ['literal', MODEL_PLACES.map((p) => p.item).filter(Boolean)]], 0, 1]]);
+      map.setPaintProperty('dev-labels', 'text-opacity', ['step', ['zoom'], 1, 15.5, ['case', ['in', ['get', 'id'], ['literal', MODEL_PLACES.map((p) => p.item ?? p.place).filter(Boolean)]], 0, 1]]);
     })
     .catch((e) => console.warn('3D models not loaded:', e));
 }
@@ -4429,7 +4431,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261223a')
+  cap3dPromise ??= import('./cap3d.js?v=20261223b')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,
