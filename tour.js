@@ -61,7 +61,7 @@ export function openTour(box, c) {
     <div class="tour-bars" aria-hidden="true">${SCENES.map(() => '<i><b></b></i>').join('')}</div>
     <button class="round-btn tour-x" data-x aria-label="${t('tour.close')}" title="${t('tour.close')}">${icons.close}</button>
     <div class="tour-foot"><div class="tour-words" aria-live="polite"></div>
-      <div class="tour-end" hidden><button class="btn primary" data-go="trip">${icons.route} ${t('btn.trip')}</button><button class="btn" data-go="exp">${icons.cube} ${t('exp.title')}</button><button class="btn" data-go="map">${icons.map} ${t('tour.map')}</button><button class="btn" data-go="again">${icons.again} ${t('tour.again')}</button><p class="tour-credit">© OpenStreetMap · Mapzen · 3D: 3DAssets.dev (CC0), DoobiDooba, Harri Snellman, RM02 (CC BY 4.0) · <a href="https://github.com/dvictor2/haiti-infrastructure-map/blob/main/ASSET_CREDITS.md" target="_blank" rel="noopener">credits</a></p></div>
+      <div class="tour-end" hidden><button class="btn primary" data-go="trip">${icons.route} ${t('btn.trip')}</button><button class="btn" data-go="exp">${icons.cube} ${t('exp.title')}</button><button class="btn" data-go="map">${icons.map} ${t('tour.map')}</button><button class="btn" data-go="again">${icons.again} ${t('tour.again')}</button><p class="tour-credit">© OpenStreetMap · Mapzen · 3D: 3DAssets.dev (CC0), DoobiDooba, Harri Snellman, RM02 (CC BY 4.0) · <a href="https://github.com/dvictor2/haiti-infrastructure-map/blob/main/ASSET_CREDITS.md" target="_blank" rel="noopener">${t('tour.credits')}</a></p></div>
       <div class="tour-ctl"><div class="tour-where" aria-hidden="true"><canvas></canvas><i></i></div>
         <div class="tour-keys"><button data-b aria-label="${t('tour.prev')}" title="${t('tour.prev')}">${icons.prev}</button><button data-p></button><button data-n aria-label="${t('tour.next')}" title="${t('tour.next')}">${icons.next}</button></div>
         <button class="tour-skip" data-s>${t('tour.skip')}</button></div></div>`;
@@ -109,7 +109,7 @@ export function openTour(box, c) {
   }
   function openFilm() {
     if (c.no3d || gone) return;
-    import('./film3d.js?v=20261222m').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
+    import('./film3d.js?v=20261222n').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
       if (!f) return;
       if (gone) return f.dispose();
       film = f; film.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost(); });
