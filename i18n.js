@@ -1,6 +1,6 @@
-import { DEV } from './i18n-dev.js?v=20261223b';
-import { UX } from './i18n-ux.js?v=20261223b';
-import { NET } from './i18n-net.js?v=20261223b';
+import { DEV } from './i18n-dev.js?v=20261223c';
+import { UX } from './i18n-ux.js?v=20261223c';
+import { NET } from './i18n-net.js?v=20261223c';
 
 // Interface translations. Place and route names from the plan are proper names and stay as written.
 // Languages: the five most spoken in the Americas, including Haitian Creole.

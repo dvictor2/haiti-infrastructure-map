@@ -476,6 +476,8 @@ for (const [metro, mp, n] of metros) {
 }
 
 // Economy: port-logistics hubs on coastal Périphériques, a central dry port, border trade zones, digital hubs.
+// The port of Port-au-Prince stands on its real quay, not at a station (approved by the user, 2026-12-23).
+const QUAY = { 'Port-au-Prince': [-72.349216, 18.556461] };
 for (const ring of natRings) {
   const city = ring.properties.name.replace(/\s*Périphérique$/, '');
   const st = stations.filter((s) => s.properties.city === city);
@@ -483,7 +485,7 @@ for (const ring of natRings) {
   const coastal = ring.geometry.coordinates.some((q) => nearSea(q, 1.2));
   if (coastal) {
     const low = st.reduce((a, b) => (E(b.geometry.coordinates) < E(a.geometry.coordinates) ? b : a));
-    add({ theme: 'economy', kind: 'portHub', status: 'proposed', place: city, porte: low.properties.name }, { type: 'Point', coordinates: low.geometry.coordinates });
+    add({ theme: 'economy', kind: 'portHub', status: 'proposed', place: city, porte: low.properties.name }, { type: 'Point', coordinates: QUAY[city] ?? low.geometry.coordinates });
   }
 }
 {
@@ -596,7 +598,7 @@ for (const g of clusters(flood).filter((g) => g.length >= 2)) {
 }
 // Coast guard stations at the main coastal Périphérique ports.
 for (const f of out.filter((f) => f.properties.kind === 'portHub' && ['Port-au-Prince', 'Cap-Haïtien', 'Les Cayes', 'Jérémie', 'Port-de-Paix', 'Fort-Liberté', 'Jacmel', 'Gonaïves'].includes(f.properties.place))) {
-  add({ theme: 'strategic', kind: 'coastGuard', status: 'proposed', place: f.properties.place }, { type: 'Point', coordinates: offset(f.geometry.coordinates, 0.4, 0.4) });
+  add({ theme: 'strategic', kind: 'coastGuard', status: 'proposed', place: f.properties.place }, { type: 'Point', coordinates: f.properties.place === 'Port-au-Prince' ? [-72.351178, 18.557031] : offset(f.geometry.coordinates, 0.4, 0.4) });
 }
 // Critical infrastructure protection: dams, airports, cable landings, the largest plants and industrial parks.
 const protect = [

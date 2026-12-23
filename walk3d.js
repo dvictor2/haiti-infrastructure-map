@@ -6,7 +6,7 @@
 // repeated: once for the whole place, and again, sharp, for the part around the visitor.
 // Frame: u, v, h in metres as in places3d.js. The land around comes from the same height tiles as the map's.
 import * as THREE from 'three';
-import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223b';
+import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223c';
 
 const EYE = 1.65, REACH = 45, FAR = 16000;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -70,6 +70,30 @@ export function skyDome(renderer) {
 }
 
 // ---------------------------------------------------------------------------
+// The sea at height 0: small moving waves, the sky in it, the sun on it (the tour has the same one, film3d.js)
+// ---------------------------------------------------------------------------
+function sea() {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 }, sun: { value: SUN }, haze: { value: HAZE } },
+    vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+    fragmentShader: `varying vec3 w; uniform float t; uniform vec3 sun, haze;
+      float hh(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+      float nn(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
+      float wave(vec2 p){ return nn(p * .06 + vec2(t * .10, t * .05)) * .7 + nn(p * .23 + vec2(-t * .24, t * .18)) * .32 + nn(p * .8 + vec2(t * .6, -t * .5)) * .12; }
+      void main(){
+        vec3 e = cameraPosition - w; float d = length(e); e /= d; vec2 q = vec2(.35, 0.); float far = 1. / (1. + d * .004);
+        float h = wave(w.xz); vec3 n = normalize(vec3((h - wave(w.xz + q)) * .9 * far, 1., (h - wave(w.xz + q.yx)) * .9 * far));
+        float fr = .03 + .97 * pow(1. - max(dot(n, e), 0.), 5.); vec3 r = reflect(-e, n);
+        vec3 sky = mix(haze * .96, vec3(.20, .42, .74), pow(clamp(r.y, 0., 1.), .55)), deep = mix(vec3(.012, .115, .17), vec3(.02, .22, .26), clamp(h * .7, 0., 1.));
+        vec3 c = mix(deep, sky, clamp(fr, 0., 1.) * .8); c += vec3(1., .93, .78) * pow(max(dot(r, sun), 0.), 320.) * 1.2 * far;
+        c = mix(c, haze, 1. - exp(-pow(d * .000085, 1.35))); gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const o = new THREE.Mesh(new THREE.CircleGeometry(FAR * 0.88, 64).rotateX(-Math.PI / 2), m); o.frustumCulled = false; return o;
+}
+
+// ---------------------------------------------------------------------------
 // What stops a walker: outlines in a grid, each a convex shape seen from `m` metres outside
 // ---------------------------------------------------------------------------
 function walls(solid, bounds, m = 0.45) {
@@ -106,10 +130,10 @@ export async function openWalk(host, { place, rail = null, start = null, phone =
   // --- the same place, built for a walk ---
   const f = frame(place.center);
   const [wide] = await Promise.all([wideHeights(place.center, FAR * 0.8), f.heights(1000)]);
-  const h0 = f.height([0, 0]) ?? 0, ground = (en) => (f.height(en) ?? h0) - h0;
+  const h0 = place.seaLevel ? 0 : f.height([0, 0]) ?? 0, ground = (en) => (f.height(en) ?? h0) - h0; // by the sea, 0 is the water
   const pads = [];
   const stub = (F) => { const s = new Map(); return { terrain: { exaggeration: 1 }, getSource: (id) => s.get(id), addSource: (id, d) => { s.set(id, d); if (d.data) pads.push([F, d.data]); }, addLayer() {}, getLayer() {}, removeLayer() {}, removeSource() {}, triggerRepaint() {}, getZoom: () => 18 }; };
-  const site = await BUILDERS[place.type](place, { ...f, lat: place.center[1], map: stub(f), walk: true, reducedMotion, ground, heights: f.heights, scale: () => 1 });
+  const site = await BUILDERS[place.type](place, { ...f, lat: place.center[1], map: stub(f), walk: true, stroll: true, reducedMotion, ground, heights: f.heights, scale: () => 1 });
   const S = site.place, scene = site.scene, [u0, v0, u1, v1] = S.ground0.bounds;
   scene.add(skyLight());
   const inPlace = ([e, n]) => [e * S.U[0] + n * S.U[1], e * S.V[0] + n * S.V[1]];
@@ -179,16 +203,18 @@ export async function openWalk(host, { place, rail = null, start = null, phone =
   {
     const line = (a, b, step) => { const inner = Math.ceil((b - a) / step), l = []; for (const d of [700, 520, 380, 270, 190, 130, 80, 40, 16]) l.push(a - d); for (let i = 0; i <= inner; i++) l.push(a + ((b - a) * i) / inner); for (const d of [16, 40, 80, 130, 190, 270, 380, 520, 700]) l.push(b + d); return l; };
     const step = phone ? 7 : 5, us = line(u0, u1, step), vs = line(v0, v1, step), n = us.length, m = vs.length, P = new Float32Array(n * m * 3), T = new Float32Array(n * m * 2), G = new Float32Array(n * m * 2), ix = [];
-    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = j * n + i, u = us[i], v = vs[j]; P.set([u, S.ground(u, v), -v], k * 3); T.set([(u - u0) / (u1 - u0), (v - v0) / (v1 - v0)], k * 2); G.set([u, v], k * 2); if (i && j) ix.push(k - n - 1, k - n, k, k - n - 1, k, k - 1); }
+    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = j * n + i, u = us[i], v = vs[j]; P.set([u, S.land ? S.land(u, v) : S.ground(u, v), -v], k * 3); T.set([(u - u0) / (u1 - u0), (v - v0) / (v1 - v0)], k * 2); G.set([u, v], k * 2); if (i && j) ix.push(k - n - 1, k - n, k, k - n - 1, k, k - 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(T, 2)); g.setAttribute('uvm', new THREE.BufferAttribute(G, 2)); g.setIndex(ix); g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, land); mesh.receiveShadow = true; mesh.frustumCulled = false; S.root.add(mesh);
   }
   { // The land beyond, out to the horizon: rings that widen, sunk a little where the fine grid lies over them.
     const A = 120, R = [260]; while (R.at(-1) < FAR * 0.78) R.push(R.at(-1) * 1.16); const P = [], C = [], ix = [], c = new THREE.Color(), wild = new THREE.Color(S.wild ?? '#4d5733'), hill = new THREE.Color('#56603c'), sea = new THREE.Color('#3f7d92');
-    R.forEach((r, j) => { for (let i = 0; i <= A; i++) { const a = (i / A) * Math.PI * 2, e = Math.cos(a) * r, n = Math.sin(a) * r, h = wide(e, n) ?? h0; const inner = clamp((r - 700) / 500, 0, 1); P.push(e, (h <= 0 ? 0 : h) - h0 - (1 - inner) * 12 - inner * 1.5, -n); const w = Math.sin(e * 0.004 + Math.sin(n * 0.003) * 2) * Math.cos(n * 0.0047) * 0.12; if (h <= 0.4) c.copy(sea); else c.copy(wild).lerp(hill, clamp((h - h0) / 250, 0, 1)).multiplyScalar(0.95 + w); C.push(c.r, c.g, c.b); if (i && j) { const k = j * (A + 1) + i; ix.push(k - 1, k, k - A - 1, k - 1, k - A - 1, k - A - 2); } } });
+    R.forEach((r, j) => { for (let i = 0; i <= A; i++) { const a = (i / A) * Math.PI * 2, e = Math.cos(a) * r, n = Math.sin(a) * r, h = wide(e, n) ?? h0; const inner = clamp((r - 700) / 500, 0, 1); P.push(e, S.sea && h <= 0.4 ? -40 : (h <= 0 ? 0 : h) - h0 - (1 - inner) * 12 - inner * 1.5, -n); const w = Math.sin(e * 0.004 + Math.sin(n * 0.003) * 2) * Math.cos(n * 0.0047) * 0.12; if (h <= 0.4) c.copy(sea); else c.copy(wild).lerp(hill, clamp((h - h0) / 250, 0, 1)).multiplyScalar(0.95 + w); C.push(c.r, c.g, c.b); if (i && j) { const k = j * (A + 1) + i; ix.push(k - 1, k, k - A - 1, k - 1, k - A - 1, k - A - 2); } } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(ix); g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide })); mesh.frustumCulled = false; scene.add(mesh);
   }
+
+  const water = S.sea ? sea() : null; if (water) scene.add(water);
 
   // --- the visitor ---
   S.visitor = (start ?? S.start ?? [0, 0]).slice(0, 2);
@@ -268,6 +294,7 @@ export async function openWalk(host, { place, rail = null, start = null, phone =
   function draw(now = performance.now()) {
     resize(); pose();
     const t = window.__m3dT ?? (now - born) / 1000;
+    if (water) water.material.uniforms.t.value = reducedMotion ? 0 : t % 3600;
     site.update(t + site.t0); train?.update(t + train.t0);
     renderer.render(scene, camera);
   }
@@ -350,6 +377,7 @@ export async function openWalk(host, { place, rail = null, start = null, phone =
         o.geometry?.dispose(); o.userData.rt?.dispose(); o.shadow?.dispose?.();
         for (const m of [o.material].flat()) if (m && !seen.has(m)) { seen.add(m); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) m[k]?.dispose(); m.dispose(); }
       });
+      for (const k of Object.values(cut.uniforms)) if (k.value?.isTexture) k.value.dispose();
       patchTex.dispose(); renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); W.width = PC.width = 1;
     },
   };

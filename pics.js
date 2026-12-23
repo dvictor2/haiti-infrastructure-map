@@ -1,20 +1,20 @@
 // Pictures of the app: which picture stands for which kind of thing, and the pieces of page that show them.
 // The files are assets/pics/NAME-960.webp (covers) and NAME-480.webp (windows), made from our own 3D by
 // tools/look/3d/pics.mjs. What is used where, and what has no picture on purpose: docs/pictures.md.
-import { t } from './i18n.js?v=20261223b';
+import { t } from './i18n.js?v=20261223c';
 
 // Only proposals get a picture. Kinds that are missing here have no good 3D yet and stay without one.
 const OF_KIND = {
   healthGap: 'clinic', researchAgri: 'campus', agriHub: 'farm', newTown: 'town', tod: 'town', waterPlant: 'drink', sewagePlant: 'water',
   solar: 'solar', wind: 'wind', airportNew: 'airstrip', airportHub: 'airport',
 };
-// The dam only where our 3D dam stands: the other hydro sites are proposed as small run-of-river plants, without a high dam.
-export const picOf = (p) => (p.category === 'station' ? 'station' : p.id === 'd2463' ? 'dam' : p.status === 'proposed' ? OF_KIND[p.kind] ?? null : null);
+// The port only at Port-au-Prince, where our 3D port stands. The dam only where our 3D dam stands: the other hydro sites are proposed as small run-of-river plants, without a high dam.
+export const picOf = (p) => (p.category === 'station' ? 'station' : p.id === 'd2463' ? 'dam' : p.id === 'd2513' ? 'ship' : p.status === 'proposed' ? OF_KIND[p.kind] ?? null : null);
 export const picOfKind = (kind) => OF_KIND[kind] ?? null;
 export const PLANNED = ['newTown', 'healthGap', 'waterPlant', 'agriHub', 'solar', 'wind', 'sewagePlant', 'researchAgri', 'airportNew'];
 // What must stay in sight when a picture is cut wide or square (CSS object-position).
-const AT = { clinic: '50% 62%', town: '40% 70%', station: '55% 68%', train: '70% 70%', campus: '45% 60%', farm: '70% 45%', drink: '60% 72%', water: '45% 62%', dam: '50% 60%', solar: '60% 85%', wind: '72% 42%', airport: '45% 62%', airstrip: '38% 50%', bridge: '40% 38%', tunnel: '45% 62%' };
-const VER = 3; // raise it when a picture is taken again
+const AT = { clinic: '50% 62%', town: '40% 70%', station: '55% 68%', train: '70% 70%', campus: '45% 60%', farm: '70% 45%', drink: '60% 72%', water: '45% 62%', dam: '50% 60%', solar: '60% 85%', wind: '72% 42%', airport: '45% 62%', airstrip: '38% 50%', ship: '58% 30%', bridge: '40% 38%', tunnel: '45% 62%' };
+const VER = 4; // raise it when a picture is taken again
 
 const FILE = { airport: 'airport-hub', airstrip: 'airport' }; // the national airport has its terminal; a small one keeps the plain runway
 const file = (key, w) => `assets/pics/${FILE[key] ?? key}-${w}.webp?v=${VER}`;

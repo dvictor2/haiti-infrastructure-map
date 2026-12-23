@@ -1,9 +1,9 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223b';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223b';
-import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223b';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223c';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223c';
+import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223c';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -527,7 +527,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223b`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223c`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1584,7 +1584,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261223b')
+  import('./tunnel3d.js?v=20261223c')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1665,7 +1665,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261223b')
+  const load = (start) => import('./walk3d.js?v=20261223c')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -2598,6 +2598,7 @@ function devWhyBase(p) {
   if (p.kind === 'airportNew' && p.capital) return t('why.airportCapital', v);
   // The national airport's runway was moved off the houses, so it is not simply the flattest strip any more.
   if (p.kind === 'runway') return t(p.id === 'd9026' ? 'why.runway.moved' : 'why.runway', { ...v, runway: p.runway?.toLocaleString(locale()) });
+  if (p.id === 'd2513') return t('why.portHub.quay', v); // the only port placed on its real quay
   return t(`why.${p.kind}`, v);
 }
 
@@ -3222,8 +3223,8 @@ function expCards() {
 }
 function expHTML() {
   const { rides, places } = expCards();
-  // ship, walk and station keep their own card: the station card opens Gonaïves, so it shows Gonaïves
-  const card = (c) => `<button class="x3d-card" data-x3d="${c.key}">${['ship', 'walk', 'station'].includes(c.key) ? `<img src="assets/cards/${c.key}.jpg?v=1" alt="" width="640" height="400" loading="lazy">` : pic(c.key)}<b>${esc(c.name)}</b><small>${esc(c.sub)}</small></button>`;
+  // walk and station keep their own card: the station card opens Gonaïves, so it shows Gonaïves
+  const card = (c) => `<button class="x3d-card" data-x3d="${c.key}">${['walk', 'station'].includes(c.key) ? `<img src="assets/cards/${c.key}.jpg?v=1" alt="" width="640" height="400" loading="lazy">` : pic(c.key)}<b>${esc(c.name)}</b><small>${esc(c.sub)}</small></button>`;
   const spot = (c) => (c.walk ? `<div class="x3d-spot">${card(c)}<button class="x3d-walk" data-x3dwalk="${c.key}" aria-label="${esc(`${t('walk.here')}: ${c.name}`)}">${ico('walk')} ${t('walk.go')}</button></div>` : card(c));
   const row = (page, icon, name, n) => `<li><button data-page="${page}" style="--c:${CATS.corridor.color}"><span class="ico-c">${ico(icon)}</span><b>${esc(name)}</b><span class="k">${n}</span>${ICONS.chev}</button></li>`;
   return `<div class="page-head"><h2>${t('exp.title')}</h2>${closeBtn()}</div>
@@ -3678,7 +3679,7 @@ function runTrip(move) {
 // The tour (tour.js): a film over the whole screen, in place of the map. A step in the history, so Back closes it.
 // ===========================================================================
 let tour = null; // what is on screen
-const TOUR_PICS = '3'; // raise it when the tour's pictures are taken again
+const TOUR_PICS = '4'; // raise it when the tour's pictures are taken again
 // The first picture is fetched once the page is quiet, so that the film starts at once.
 setTimeout(() => navigator.connection?.saveData || (new Image().src = `assets/tour/today-${innerWidth <= 760 && innerHeight > innerWidth ? 'tall' : 'wide'}.webp?v=${TOUR_PICS}`), 6000);
 const startTour = () => (state.page || state.selected != null ? goHome() : null, go({ ov: 'tour' }, { move: false }));
@@ -3736,7 +3737,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261223b').then((m) => {
+  import('./tour.js?v=20261223c').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -4326,7 +4327,7 @@ const MODEL_PLACES = [
   { type: 'airport', kind: 'airportHub', place: 'd9025', at: [-72.50473, 19.10092], view: { zoom: 17.2, pitch: 62 }, walk: [175, 319, 425, 504] },
   { type: 'wind', kind: 'wind', at: [-72.06375, 18.59542], view: { zoom: 15.9, bearing: 265, pitch: 72 } },
   { type: 'solar', kind: 'solar', at: [-72.64708, 19.35375], view: { zoom: 18, bearing: 20, pitch: 56 } },
-  { type: 'ship', kind: 'port', at: [-72.3502, 18.55687], dock: [-72.3555, 18.5565], sea: [-72.383, 18.5617], seaLevel: true, view: { center: [-72.3566, 18.5567], zoom: 17.3, bearing: 40, pitch: 66 } },
+  { type: 'ship', kind: 'portHub', place: 'd2513', at: [-72.349216, 18.556461], dock: [-72.349216, 18.556461], sea: [-72.376716, 18.561661], brg: 100.29, seaLevel: true, view: { center: [-72.34882, 18.55703], zoom: 17.6, bearing: 45, pitch: 62, phone: { zoom: 16.5 } }, walk: [62, -28, 160, 252] },
   // Drawn in the browser (places3d.js): `brg` is the direction of the place's own long side, `item` its plan item.
   // Each stands on open land: no mapped house within its painted ground.
   { type: 'town', item: 'd2512', center: [-71.9305, 19.6494], line: 38, view: { zoom: 16.7, bearing: 24, pitch: 62, phone: { center: [-71.9303, 19.6483], zoom: 16.5, bearing: 2 } }, walk: [-368, -314, 368, 266] },
@@ -4401,7 +4402,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261223b')
+  import('./models3d.js?v=20261223c')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4431,7 +4432,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261223b')
+  cap3dPromise ??= import('./cap3d.js?v=20261223c')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,
