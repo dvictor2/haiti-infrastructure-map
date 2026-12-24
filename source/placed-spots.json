@@ -1,5 +1,5 @@
 {
-"note": "Other proposed places whose spot was chosen by eye (22 Dec 2026), because the automatic pick stood in the sea or a lake. Key: kind|place. set = the facts on the card that follow from the spot. Wastewater plants have their own file, plant-sites.json. Screening level, not a design.",
+"note": "Other proposed places whose spot was chosen by eye (22 Dec 2026), because the automatic pick stood in the sea or a lake. Key: kind|place. set = the facts on the card that follow from the spot. Wastewater plants have their own file, plant-sites.json. The seaports and coast guards (23 Dec 2026, the user's choice, docs/places-check.md) stand at the real pier or port area, at the water, off the houses and at least 40 m from the planned ring highway; Port-au-Prince's two are in tools/build-dev.mjs. quay = new: no pier there today. Screening level, not a design.",
 "spots": {
 "solar|Léogâne": {"id": "d2453", "at": [-72.6605, 18.4615], "set": {"rail": 0.4, "load": 1377596}},
 "solar|Les Cayes": {"id": "d2457", "at": [-73.67722, 18.26157], "set": {"rail": 1.9, "load": 595785}},
@@ -7,10 +7,23 @@
 "solar|Miragoâne": {"id": "d2455", "at": [-72.97, 18.4146], "set": {"rail": 0.7, "load": 718462}},
 "microgrid|Île-à-Vache": {"id": "d2476", "at": [-73.6534, 18.07498], "set": {"people": 13956}},
 "microgrid|Île de la Tortue": {"id": "d2478", "at": [-72.7575, 20.0177], "set": {"people": 96747}},
-"portHub|Gonaïves": {"id": "d2515", "at": [-72.69775, 19.45434], "set": {}},
 "ruralHub|Île-à-Vache": {"id": "d2535", "at": [-73.65454, 18.08149], "set": {"km": 15, "people": 11053}},
-"coastGuard|Gonaïves": {"id": "d2603", "at": [-72.70966, 19.4575], "set": {}},
-"coastGuard|Jérémie": {"id": "d2606", "at": [-74.10057, 18.62957], "set": {}},
-"seismicStation|Tiburon": {"id": "d2623", "at": [-74.39964, 18.33518], "set": {}}
+"seismicStation|Tiburon": {"id": "d2623", "at": [-74.39964, 18.33518], "set": {}},
+"portHub|Cap-Haïtien": {"id": "d2514", "at": [-72.19545, 19.7588], "set": {}},
+"portHub|Gonaïves": {"id": "d2515", "at": [-72.69739, 19.44948], "set": {}},
+"portHub|Les Cayes": {"id": "d2516", "at": [-73.74814, 18.19001], "set": {}},
+"portHub|Saint-Marc": {"id": "d2517", "at": [-72.7029, 19.10968], "set": {}},
+"portHub|Jacmel": {"id": "d2518", "at": [-72.53357, 18.23071], "set": {}},
+"portHub|Jérémie": {"id": "d2519", "at": [-74.11107, 18.64313], "set": {}},
+"portHub|Port-de-Paix": {"id": "d2520", "at": [-72.83646, 19.94219], "set": {"quay": "new"}},
+"portHub|Miragoâne": {"id": "d2521", "at": [-73.10797, 18.45018], "set": {}},
+"portHub|Fort-Liberté": {"id": "d2522", "at": [-71.83731, 19.66797], "set": {}},
+"coastGuard|Cap-Haïtien": {"id": "d2602", "at": [-72.19908, 19.75645], "set": {}},
+"coastGuard|Gonaïves": {"id": "d2603", "at": [-72.69734, 19.45183], "set": {}},
+"coastGuard|Les Cayes": {"id": "d2604", "at": [-73.7506, 18.18874], "set": {}},
+"coastGuard|Jacmel": {"id": "d2605", "at": [-72.52875, 18.22497], "set": {}},
+"coastGuard|Jérémie": {"id": "d2606", "at": [-74.10671, 18.63481], "set": {}},
+"coastGuard|Port-de-Paix": {"id": "d2607", "at": [-72.83732, 19.9421], "set": {}},
+"coastGuard|Fort-Liberté": {"id": "d2608", "at": [-71.84189, 19.67213], "set": {}}
 }
 }

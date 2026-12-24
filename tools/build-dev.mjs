@@ -235,13 +235,17 @@ const deptOf = (p) => depts.features.find((f) => f.geometry.coordinates.some((po
 // ---------------------------------------------------------------------------
 const out = [];
 let nid = 0;
-// Spots chosen by eye keep their place (22 Dec 2026: these stood in the sea).
+// Spots chosen by eye keep their place (22 Dec 2026: these stood in the sea; 23 Dec 2026: the seaports and coast guards).
 const { spots } = read(new URL('../source/placed-spots.json', import.meta.url));
+const placed = new Set();
 const add = (props, geometry) => {
   const s = geometry.type === 'Point' && spots[`${props.kind}|${props.place}`];
+  if (s) placed.add(`${props.kind}|${props.place}`);
   if (s) (props = { ...props, ...s.set }), (geometry = { type: 'Point', coordinates: s.at });
   const p = geometry.type === 'Point' ? geometry.coordinates : null;
-  out.push({ type: 'Feature', properties: { id: `d${++nid}`, dept: p ? deptOf(p) : props.dept ?? null, ...props }, geometry: p ? { type: 'Point', coordinates: r5(p) } : geometry });
+  // The department outlines are rough along the coast, so a quay can lie just outside them: then the nearest town's department.
+  const quay = p && ['portHub', 'coastGuard'].includes(props.kind) ? places.reduce((m, f) => { const d = haversine(p, f.geometry.coordinates); return d < m.d ? { d, dept: f.properties.dept } : m; }, { d: 20 }).dept : null;
+  out.push({ type: 'Feature', properties: { id: `d${++nid}`, dept: p ? deptOf(p) ?? quay ?? null : props.dept ?? null, ...props }, geometry: p ? { type: 'Point', coordinates: r5(p) } : geometry });
 };
 
 // ---------------------------------------------------------------------------
@@ -476,7 +480,7 @@ for (const [metro, mp, n] of metros) {
 }
 
 // Economy: port-logistics hubs on coastal Périphériques, a central dry port, border trade zones, digital hubs.
-// The port of Port-au-Prince stands on its real quay, not at a station (approved by the user, 2026-12-23).
+// The ports stand at their real pier or port area, not at a station (the user, 2026-12-23): Port-au-Prince here, the others in source/placed-spots.json.
 const QUAY = { 'Port-au-Prince': [-72.349216, 18.556461] };
 for (const ring of natRings) {
   const city = ring.properties.name.replace(/\s*Périphérique$/, '');
@@ -596,7 +600,7 @@ for (const g of clusters(flood).filter((g) => g.length >= 2)) {
     }
   }
 }
-// Coast guard stations at the main coastal Périphérique ports.
+// Coast guard stations at the main coastal Périphérique ports; their places are fixed in source/placed-spots.json.
 for (const f of out.filter((f) => f.properties.kind === 'portHub' && ['Port-au-Prince', 'Cap-Haïtien', 'Les Cayes', 'Jérémie', 'Port-de-Paix', 'Fort-Liberté', 'Jacmel', 'Gonaïves'].includes(f.properties.place))) {
   add({ theme: 'strategic', kind: 'coastGuard', status: 'proposed', place: f.properties.place }, { type: 'Point', coordinates: f.properties.place === 'Port-au-Prince' ? [-72.351178, 18.557031] : offset(f.geometry.coordinates, 0.4, 0.4) });
 }
@@ -664,6 +668,8 @@ const pop = [...agg].filter(([, v]) => v >= 5).map(([k, v]) => {
   return [round((x + 0.5) * G, 4), round((y + 0.5) * G, 4), Math.round(v)];
 });
 
+// A fixed spot that found no place of its name would let the old automatic spot come back.
+for (const k of Object.keys(spots)) if (!placed.has(k)) throw new Error(`source/placed-spots.json: nothing is called ${k} any more. Nothing written.`);
 writeFileSync(new URL('../data/dev.geojson', import.meta.url), JSON.stringify({ type: 'FeatureCollection', features: out }));
 // Named rivers longer than 25 km (OpenStreetMap), for the Plan tab's water layer.
 {

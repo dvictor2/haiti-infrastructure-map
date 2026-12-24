@@ -1,0 +1,27 @@
+{
+"note": "Where the proposed airports stand. Decided by the user on 2026-12-23 after docs/places-check.md: the automatic pick never looked at houses, lakes or the sea. tools/build-airports.mjs takes the places from here and picks none by itself. A number (d9016...) stays with its airport for good, because shared links use it; never give a number out twice. Screening level, not a design.",
+"existing": {
+"Aéroport d'Anse-à-Galets": "d9001", "Aéroport de Fond-des-Blancs": "d9002", "Aéroport de l'Anse-Rouge": "d9003", "Aéroport de Môle-Saint-Nicolas": "d9004",
+"Aéroport International Toussaint Louverture - Ayewopò Entènasyonal Tousen Louvèti": "d9005", "Aéroport de Jacmel": "d9006", "Aéroport International Cap-Haïtien": "d9007",
+"Aéroport Antoine Simon des Cayes": "d9008", "Aéroport de Port-de-Paix": "d9009", "Aéroport d'Ouanaminthe": "d9010", "Aérodrome de Pignon": "d9011", "Aéroport de Jérémie": "d9012",
+"Aéroport de l'Île-à-Vache": "d9013", "Aéroport Dame-Marie": "d9014", "Aérodrome de Hinche": "d9015"
+},
+"upgrades": [
+{"id": "d9018", "field": "Aéroport de Jacmel", "place": "Jacmel", "capital": "Jacmel", "same": true},
+{"id": "d9019", "field": "Aéroport Antoine Simon des Cayes", "place": "Les Cayes", "capital": "Les Cayes", "runway": 1800, "side": "west", "line": "d9038", "ends": [[-73.80076, 18.26796], [-73.78424, 18.27195]], "farm": true},
+{"id": "d9022", "field": "Aéroport de Jérémie", "place": "Jérémie", "capital": "Jérémie", "same": true},
+{"id": "d9023", "field": "Aéroport de l'Île-à-Vache", "place": "Île-à-Vache", "same": true, "island": true}
+],
+"sites": [
+{"id": "d9025", "line": "d9026", "kind": "airportHub", "place": "Petite-Rivière-de-l'Artibonite", "runway": 3200, "at": [-72.50473, 19.10092], "ends": [[-72.49238, 19.08808], [-72.50918, 19.11223]]},
+{"id": "d9027", "line": "d9028", "kind": "airportNew", "place": "Gonaïves", "capital": "Gonaïves", "runway": 2000, "at": [-72.60221, 19.40205], "ends": [[-72.60585, 19.4104], [-72.59856, 19.39369]]},
+{"id": "d9029", "line": "d9030", "kind": "airportNew", "place": "Miragoâne", "capital": "Miragoâne", "runway": 2000, "at": [-73.02373, 18.41306], "ends": [[-73.03287, 18.4154], [-73.01458, 18.41071]]},
+{"id": "d9031", "line": "d9032", "kind": "airportNew", "place": "Ganthier", "runway": 2000, "at": [-72.07666, 18.5605], "ends": [[-72.08541, 18.56396], [-72.0679, 18.55704]], "far": true, "farm": true},
+{"id": "d9020", "line": "d9033", "kind": "airportNew", "place": "Port-de-Paix", "capital": "Port-de-Paix", "runway": 1800, "at": [-72.95104, 19.89294], "ends": [[-72.95898, 19.88982], [-72.9431, 19.89605]], "field": "Aéroport de Port-de-Paix"},
+{"id": "d9024", "line": "d9034", "kind": "airportNew", "place": "Hinche", "capital": "Hinche", "runway": 1800, "at": [-72.03969, 19.18757], "ends": [[-72.04817, 19.1865], [-72.0312, 19.18863]], "field": "Aérodrome de Hinche", "farm": true},
+{"id": "d9021", "line": "d9035", "kind": "airportNew", "place": "Ouanaminthe", "capital": "Fort-Liberté", "runway": 1800, "at": [-71.7601, 19.574], "ends": [[-71.76838, 19.57189], [-71.75181, 19.5761]], "field": "Aéroport d'Ouanaminthe", "farm": true},
+{"id": "d9016", "line": "d9036", "kind": "airportNew", "place": "Île de la Gonâve — Anse-à-Galets", "runway": 1200, "at": [-72.901, 18.84947], "ends": [[-72.9065, 18.85087], [-72.8955, 18.84806]], "field": "Aéroport d'Anse-à-Galets", "island": true},
+{"id": "d9017", "line": "d9037", "kind": "airportNew", "place": "Môle-Saint-Nicolas", "runway": 1800, "at": [-73.40675, 19.83421], "ends": [[-73.41282, 19.82845], [-73.40067, 19.83996]], "field": "Aéroport de Môle-Saint-Nicolas", "strategic": true}
+],
+"leftOut": []
+}

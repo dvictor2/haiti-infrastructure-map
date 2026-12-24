@@ -1,9 +1,10 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223c';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223c';
-import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223c';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223d';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223d';
+import { DEM_URL, demRequest, addDemRepair, repairPixels } from './heights.js?v=20261223d';
+import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223d';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -248,7 +249,7 @@ const style = {
     },
     dem: {
       type: 'raster-dem',
-      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      tiles: [`${DEM_URL}{z}/{x}/{y}.png`],
       encoding: 'terrarium',
       tileSize: 256,
       maxzoom: 14,
@@ -256,7 +257,7 @@ const style = {
     },
     demShade: {
       type: 'raster-dem',
-      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      tiles: [`${DEM_URL}{z}/{x}/{y}.png`],
       encoding: 'terrarium',
       tileSize: 256,
       maxzoom: 14,
@@ -348,9 +349,11 @@ function osmLabelLayers() {
   ];
 }
 
+addDemRepair(maplibregl); // false heights along the shore (heights.js)
 const map = new maplibregl.Map({
   container: 'map',
   style,
+  transformRequest: demRequest,
   center: [-72.9, 19],
   zoom: PHONE.matches ? 6.2 : 7,
   pitch: 0,
@@ -527,7 +530,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223c`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223d`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1386,10 +1389,12 @@ function demTile(z, x, y) {
         c.width = c.height = 256;
         const ctx = c.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(img, 0, 0);
-        resolve(ctx.getImageData(0, 0, 256, 256).data);
+        const { data } = ctx.getImageData(0, 0, 256, 256);
+        repairPixels(key, data);
+        resolve(data);
       };
       img.onerror = () => resolve(null);
-      img.src = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${key}.png`;
+      img.src = `${DEM_URL}${key}.png`;
     }));
   }
   return tileCache.get(key);
@@ -1584,7 +1589,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261223c')
+  import('./tunnel3d.js?v=20261223d')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1665,7 +1670,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261223c')
+  const load = (start) => import('./walk3d.js?v=20261223d')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -2591,14 +2596,19 @@ function devWhyBase(p) {
   if (p.kind === 'airportUpgrade') {
     const w = { ...v, runway: p.runway?.toLocaleString(locale()), current: p.current?.toLocaleString(locale()) ?? '—', field: p.field };
     if (p.island) return t('why.airportIsland', w);
+    if (p.side) return t('why.airportWest', { ...w, capital: p.capital ?? p.place });
+    if (p.runway === p.current) return t('why.airportBetter', w);
     if (p.strategic) return t('why.airportStrategic', w);
     return t('why.airportUpgrade', { ...w, capital: p.capital ?? p.place });
   }
   if (['airportNew', 'airportHub'].includes(p.kind)) v.runway = p.runway?.toLocaleString(locale());
+  // A new runway outside town, because the old airfield (its own item on the map) cannot grow.
+  if (p.kind === 'airportNew' && p.field) return t(p.island ? 'why.airportMoved.island' : p.strategic ? 'why.airportMoved.sea' : 'why.airportMoved', { ...v, current: p.current?.toLocaleString(locale()) ?? '—' });
   if (p.kind === 'airportNew' && p.capital) return t('why.airportCapital', v);
-  // The national airport's runway was moved off the houses, so it is not simply the flattest strip any more.
-  if (p.kind === 'runway') return t(p.id === 'd9026' ? 'why.runway.moved' : 'why.runway', { ...v, runway: p.runway?.toLocaleString(locale()) });
-  if (p.id === 'd2513') return t('why.portHub.quay', v); // the only port placed on its real quay
+  if (p.kind === 'airportNew') return t('why.airportFar', v);
+  if (p.kind === 'runway') return t('why.runway.moved', { ...v, runway: p.runway?.toLocaleString(locale()) });
+  if (p.id === 'd2513') return t('why.portHub.quay', v);
+  if (p.kind === 'portHub') return t(p.quay === 'new' ? 'why.portHub.new' : 'why.portHub.pier', v);
   return t(`why.${p.kind}`, v);
 }
 
@@ -2642,7 +2652,7 @@ function devFacts(p) {
     // Island strips: people within 15 km would count the mainland across the channel, so no count there.
     airportUpgrade: [[m(p.runway), 'fact.runwayPlan'], [p.current ? m(p.current) : '—', 'fact.runwayNow'], ...(p.island ? [] : [[fmtPeople(p.people), 'fact.people15']])],
     airportHub: [[m(p.runway), 'fact.runwayPlan'], [fmtPeople(p.people), 'fact.people60'], [km(p.rail), 'fact.toCorridor']],
-    airportNew: [[m(p.runway), 'fact.runwayPlan'], [fmtPeople(p.people), 'fact.peopleGain'], [km(p.rail), 'fact.toCorridor']],
+    airportNew: p.field ? [[m(p.runway), 'fact.runwayPlan'], [m(p.current), 'fact.runwayNow'], ...(p.island ? [] : [[fmtPeople(p.people), 'fact.people15']])] : [[m(p.runway), 'fact.runwayPlan'], [fmtPeople(p.people), 'fact.peopleGain'], [km(p.rail), 'fact.toCorridor']],
     runway: [[m(p.runway), 'fact.runwayPlan']],
   }[p.kind] ?? [];
   const facts = F.map(([v, k]) => [v, t(k)]);
@@ -2679,7 +2689,7 @@ function renderDevDetail(f) {
     </div>
     <div class="badges"><span class="badge ${p.status}">${statusLabel(p)}</span></div>
     <p class="lead">${esc(devWhy(p))}</p>
-    ${p.id === 'd9025' ? `<p class="lead">${esc(t('why.airportHub.site'))}</p>` : ''}
+    ${p.id === 'd9025' || p.farm ? `<p class="lead">${esc(t(p.farm ? 'why.farmland' : 'why.airportHub.site'))}</p>` : ''}
     ${facts.length ? `<div class="facts">${facts.map(([v, k]) => factHTML(v, esc(k), k === t('fact.dept') && v === p.dept ? 'dept' : null, '', k === t('fact.dept') ? 'mapf' : null)).join('')}</div>` : ''}
     ${p.status === 'proposed' ? `<p class="source">${esc(t('dev.screening'))}</p>` : ''}
     ${p.status === 'potential' ? `<p class="source">${esc(t('dev.potentialNote'))}</p>` : ''}
@@ -3737,7 +3747,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261223c').then((m) => {
+  import('./tour.js?v=20261223d').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -4402,7 +4412,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261223c')
+  import('./models3d.js?v=20261223d')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4432,7 +4442,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261223c')
+  cap3dPromise ??= import('./cap3d.js?v=20261223d')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,
@@ -4628,7 +4638,7 @@ async function orbit3D(f) {
     if (turn !== orbit3D.turn || state.selected !== here) return; // moved on meanwhile
     map.jumpTo({ elevation: h ?? map.queryTerrainElevation(site?.center ?? center) ?? 0 });
   }
-  map.flyTo({ center: site?.center ?? center, zoom: site?.zoom ?? (big ? 14 : 15), pitch: site?.pitch ?? 62, bearing: site?.bearing ?? map.getBearing() - 30, ...(site?.clear && !PHONE.matches ? { padding: { ...NO_PAD, left: leftCover() } } : {}), duration: 2600, essential: true });
+  map.flyTo({ center: site?.center ?? center, zoom: site?.zoom ?? (big ? 14 : 15), pitch: site?.pitch ?? 62, bearing: site?.bearing ?? map.getBearing() - 30, ...((!site || site.clear) && !PHONE.matches ? { padding: { ...NO_PAD, left: leftCover() } } : {}), duration: 2600, essential: true });
   const spin = () => map.easeTo({ bearing: map.getBearing() + 90, duration: 24000, easing: (x) => x, essential: true });
   map.once('moveend', () => {
     spin();

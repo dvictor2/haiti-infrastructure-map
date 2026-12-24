@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { t } from './i18n.js?v=20261223c';
+import { t } from './i18n.js?v=20261223d';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const MIN_ZOOM = 14;
