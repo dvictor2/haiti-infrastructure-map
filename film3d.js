@@ -3,16 +3,16 @@
 //
 // A stage is one place, built as for the street walk (walk3d.js): same daylight, sky, shadows and land to the horizon.
 // Nothing here comes from the satellite photo. Stages: 'country' (a relief model with the network on it), 'bridge'
-// (route 41, cap3d.js), 'tunnel' (tunnel3d.js) and the places of the map's list (MODEL_PLACES in app.js).
+// (route 41, cap3d.js), 'tunnel' (tunnel3d.js) and the places of the map's list (MODEL_PLACES in app.js; 'port' is its 'ship').
 // prepare(key) builds one, draw(shot, t) films it, free(key) gives its memory back. tour.js keeps two at most.
 //
 // A shot's camera is a list of keys [when 0..1, eye u, v, h, target u, v, h, lens]: metres in the place's own frame,
 // heights above the ground at that point; the lens is the upright angle in degrees at the shape the shot was made for
 // (REF). Other screen shapes crop it, exactly as `object-fit: cover` crops the still picture of the same shot.
 import * as THREE from 'three';
-import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261223d';
-import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261223d';
-import { GROW } from './places3d.js?v=20261223d';
+import { BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261224a';
+import { wideHeights, skyDome, HAZE } from './walk3d.js?v=20261224a';
+import { GROW } from './places3d.js?v=20261224a';
 
 export const REF = { tall: 0.64, wide: 1.6 }; // width / height of the pictures in assets/tour
 const FAR = 16000, DEG = Math.PI / 180;
@@ -29,7 +29,6 @@ const plots = (n, R, bad, seed = 3) => { const r = GROW.dice(seed), o = []; for 
 const DRESS = {
   wind: () => ({ R: 720, trees: 5200, fields: plots(70, 700, () => false), avoid: (e, n) => [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => Math.hypot(e - i * 420 - 20, n - j * 420 - (i % 2 ? 210 : 0)) < 60)) }),
   solar: () => ({ R: 420, trees: 1500, dry: true, wild: '#8a7f57', avoid: (e, n) => Math.hypot(e, n) < 165 }),
-  ship: () => ({ R: 40, trees: 0, sea: true, avoid: () => true }),
   bridge: ({ line }) => { const l = line.filter((_, i) => i % 6 === 0), clear = nearLine(l, 24), ends = nearLine([line[0]], 60), ends2 = nearLine([line.at(-1)], 60); return { R: 560, trees: 9000, fields: plots(14, 800, nearLine(l, 160)), avoid: (e, n) => clear(e, n) || ends(e, n) || ends2(e, n) }; },
 };
 
@@ -52,12 +51,12 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
 
   // --- one place of the map ----------------------------------------------------------------------------------------
   async function placeStage(key, { patches = [], place, rail = null, bridge = null, extra = [] }) {
-    const f = frame(place.center), pads = extra.map((d) => [f, d]), D = DRESS[key]?.({ line: bridge?.line });
-    const [wide] = await Promise.all([D?.sea ? wideHeights(place.center, 60000, 9) : wideHeights(place.center, FAR * 0.8), f.heights(1000)]);
-    const h0 = D?.sea ? 0 : f.height([0, 0]) ?? 0, ground = (en) => (D?.sea ? 0 : (f.height(en) ?? h0) - h0);
+    const f = frame(place.center), pads = extra.map((d) => [f, d]), D = DRESS[key]?.({ line: bridge?.line }), port = key === 'port'; // the whole port, by the sea: heights count from the water, as in the walk
+    const [wide] = await Promise.all([wideHeights(place.center, FAR * 0.8), f.heights(1000)]);
+    const h0 = port ? 0 : f.height([0, 0]) ?? 0, ground = (en) => (f.height(en) ?? h0) - h0;
     const stub = (F) => { const s = new Map(); return { terrain: { exaggeration: 1 }, getSource: (id) => s.get(id), addSource: (id, d) => { s.set(id, d); if (d.data) pads.push([F, d.data]); }, addLayer() {}, getLayer() {}, removeLayer() {}, removeSource() {}, triggerRepaint() {}, getZoom: () => 18 }; };
     const site = bridge ? { scene: new THREE.Scene(), t0: 0, update() {} }
-      : await BUILDERS[place.type](place, { ...f, lat: place.center[1], map: stub(f), walk: true, reducedMotion: false, ground, heights: f.heights, inFrame: async (fn) => fn(renderer), scale: () => 1 });
+      : await BUILDERS[place.type](place, { ...f, lat: place.center[1], map: stub(f), walk: true, stroll: port, reducedMotion: false, ground, heights: f.heights, inFrame: async (fn) => fn(renderer), scale: () => 1 });
     if (bridge) { const sun = new THREE.DirectionalLight(0xfff4e0, 2.8); site.scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x7a6a50, 1.35), sun); }
     const scene = site.scene, S = site.place ?? (await plain(D, site, ground));
     const [u0, v0, u1, v1] = S.ground0.bounds, wild = S.wild ?? '#4d5733';
@@ -81,7 +80,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
     sun.castShadow = true; sun.shadow.mapSize.set(SM, SM); sun.shadow.bias = -0.0004; sun.shadow.radius = 2;
     scene.add(sun.target);
     scene.children.find((o) => o.isHemisphereLight).groundColor.set(0xb0a48e);
-    scene.fog = new THREE.FogExp2(HAZE, D?.sea ? 0.0001 : 0.00016);
+    scene.fog = new THREE.FogExp2(HAZE, 0.00016);
     let lit = '';
     const light = ([u, v, box]) => { // the square around (u, v) that has real shadows
       const k = `${u},${v},${box}`; if (k === lit) return; lit = k;
@@ -113,7 +112,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
     const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
     const span = Math.max(u1 - u0, v1 - v0), WP = (phone ? 2048 : 3072) / span, W = canvasOf((u1 - u0) * WP, (v1 - v0) * WP), shut = [W];
     const made = [];
-    if (!D?.sea) {
+    {
       paint(W, [u0, v0, u1, v1], null, false); await breathe();
       const uP = [0, 1].map((i) => ({ value: patches[i] ? new THREE.Vector3(patches[i][0] - patches[i][2] / 2, patches[i][1] - patches[i][2] / 2, patches[i][2]) : new THREE.Vector3(1e6, 0, 1) })), sharp = [];
       for (let i = 0; i < 2; i++) {
@@ -123,7 +122,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
       }
       const uB = { value: new THREE.Vector4(u0, v0, u1, v1) }, uW = { value: new THREE.Color(wild) };
       const land = new THREE.MeshStandardMaterial({ map: tex(W), roughness: 0.96, metalness: 0 }); made.push(land, land.map);
-      const cut = S.holes?.() ?? { head: '', body: '', uniforms: {} };
+      const cut = S.holes?.() ?? { head: '', body: '', uniforms: {} }; for (const x of Object.values(cut.uniforms)) if (x.value?.isTexture) made.push(x.value);
       land.customProgramCacheKey = () => 'land' + cut.head; // or a place with pools would be given the program of one without
       land.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, { uP0: uP[0], uP1: uP[1], uB, uW, uD0: sharp[0], uD1: sharp[1] }, cut.uniforms);
@@ -144,15 +143,14 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
       };
       const line = (a, b, step) => { const n = Math.ceil((b - a) / step), l = [700, 520, 380, 270, 190, 130, 80, 40, 16].map((d) => a - d); for (let i = 0; i <= n; i++) l.push(a + ((b - a) * i) / n); for (const d of [16, 40, 80, 130, 190, 270, 380, 520, 700]) l.push(b + d); return l; };
       const step = (phone ? 7 : 5) * Math.max(1, span / 900), us = line(u0, u1, step), vs = line(v0, v1, step), n = us.length, m = vs.length, P = new Float32Array(n * m * 3), T = new Float32Array(n * m * 2), G = new Float32Array(n * m * 2), ix = [];
-      for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = j * n + i, u = us[i], v = vs[j]; P.set([u, S.ground(u, v), -v], k * 3); T.set([(u - u0) / (u1 - u0), (v - v0) / (v1 - v0)], k * 2); G.set([u, v], k * 2); if (i && j) ix.push(k - n - 1, k - n, k, k - n - 1, k, k - 1); }
+      for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const k = j * n + i, u = us[i], v = vs[j]; P.set([u, S.land ? S.land(u, v) : S.ground(u, v), -v], k * 3); T.set([(u - u0) / (u1 - u0), (v - v0) / (v1 - v0)], k * 2); G.set([u, v], k * 2); if (i && j) ix.push(k - n - 1, k - n, k, k - n - 1, k, k - 1); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.BufferAttribute(T, 2)); g.setAttribute('uvm', new THREE.BufferAttribute(G, 2)); g.setIndex(ix); g.computeVertexNormals();
       const mesh = new THREE.Mesh(g, land); mesh.receiveShadow = true; mesh.frustumCulled = false; S.root.add(mesh);
       await breathe();
     }
     { // The land beyond, out to the horizon.
-      const A = D?.sea ? 360 : 200, R = [260], end = D?.sea ? 52000 : FAR * 0.78, P = [], C = [], ix = [], c = new THREE.Color(), w0 = new THREE.Color(wild), hill = new THREE.Color('#56603c'), sea = new THREE.Color('#3f7d92'); while (R.at(-1) < end) R.push(R.at(-1) * (D?.sea ? 1.07 : 1.1));
-      const k = D?.sea ? 0.26 : 1; // far mountains across a bay are drawn nearer and smaller by the same amount: they look the same
-      R.forEach((r, j) => { for (let i = 0; i <= A; i++) { const a = (i / A) * Math.PI * 2, e = Math.cos(a) * r, n = Math.sin(a) * r, h = D?.sea && r < 3600 ? 0 : wide(e, n) ?? h0, inner = clamp((r - 700) / 500, 0, 1); P.push(e * k, D?.sea ? (h <= 1 ? -30 : h * k) : (h <= 0 ? 0 : h) - h0 - (1 - inner) * 12 - inner * 1.5, -n * k); const q = Math.sin(e * 0.004 + Math.sin(n * 0.003) * 2) * Math.cos(n * 0.0047) * 0.12; if (h <= 0.4) c.copy(sea); else c.copy(w0).lerp(hill, clamp((h - h0) / 250, 0, 1)).multiplyScalar(0.95 + q); C.push(c.r, c.g, c.b); if (i && j) { const z = j * (A + 1) + i; ix.push(z - 1, z, z - A - 1, z - 1, z - A - 1, z - A - 2); } } });
+      const A = 200, R = [260], end = FAR * 0.78, P = [], C = [], ix = [], c = new THREE.Color(), w0 = new THREE.Color(wild), hill = new THREE.Color('#56603c'), sea = new THREE.Color('#3f7d92'); while (R.at(-1) < end) R.push(R.at(-1) * 1.1);
+      R.forEach((r, j) => { for (let i = 0; i <= A; i++) { const a = (i / A) * Math.PI * 2, e = Math.cos(a) * r, n = Math.sin(a) * r, h = wide(e, n) ?? h0, inner = clamp((r - 700) / 500, 0, 1); P.push(e, S.sea && h <= 0.4 ? -40 : (h <= 0 ? 0 : h) - h0 - (1 - inner) * 12 - inner * 1.5, -n); const q = Math.sin(e * 0.004 + Math.sin(n * 0.003) * 2) * Math.cos(n * 0.0047) * 0.12; if (h <= 0.4) c.copy(sea); else c.copy(w0).lerp(hill, clamp((h - h0) / 250, 0, 1)).multiplyScalar(0.95 + q); C.push(c.r, c.g, c.b); if (i && j) { const z = j * (A + 1) + i; ix.push(z - 1, z, z - A - 1, z - 1, z - A - 1, z - A - 2); } } });
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(ix); g.computeVertexNormals();
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
       m.onBeforeCompile = (s) => { // woods and clearings, so that far hills are not one flat green
@@ -166,20 +164,20 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
       };
       const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; scene.add(mesh); made.push(m);
     }
-    const water = D?.sea ? ocean() : null; if (water) { scene.add(water); made.push(water.material); }
+    const water = S.sea ? ocean() : null; if (water) { scene.add(water); made.push(water.material); }
     S.root.updateMatrixWorld(true);
     const at = (u, h, v, out = new THREE.Vector3()) => S.root.localToWorld(out.set(u, h, -v));
     return {
       scene, S, sky: true, light, height: (u, v) => S.ground(u, v), at, near: 0.3,
       update(t, shot) { site.update((shot.from ?? site.t0) + t); train?.update(train.t0 + (shot.train ?? 0) + t); if (water) water.material.uniforms.t.value = t; },
       after: bridge ? (t, shot) => bridge.draw((shot.from ?? 14) + t, h0) : null,
-      done() { for (const x of made) x.dispose(); for (const c of shut) c.width = 1; },
+      done() { S.board?.map.dispose(); S.board?.dispose(); S.drop?.(); for (const x of made) x.dispose(); for (const c of shut) c.width = 1; }, // first the place's own pictures: its boards, the airport's apron
     };
   }
   // The older places have no frame, trees or painted ground of their own: u is east, v north.
   async function plain(D, site, ground) {
     const g = new THREE.Group(), { R } = D, r = GROW.dice(77), trees = [], wild = D.wild ?? '#55632f'; site.scene.add(g);
-    site.scene.traverse((o) => { if (o.isMesh && !D.sea) { if (o.material.transparent && o.geometry.type === 'PlaneGeometry') o.visible = false; else o.castShadow = o.receiveShadow = true; } });
+    site.scene.traverse((o) => { if (o.isMesh) { if (o.material.transparent && o.geometry.type === 'PlaneGeometry') o.visible = false; else o.castShadow = o.receiveShadow = true; } });
     for (let i = 0, n = D.trees * (phone ? 0.42 : 1); i < n; i++) { const a = [r.in(-R, R) * 0.98, r.in(-R, R) * 0.98], q = Math.sin(a[0] * 0.013 + 1.7) * Math.cos(a[1] * 0.017) + Math.sin(a[0] * 0.031 - a[1] * 0.023) * 0.6; if (q >= r.in(-0.6, 0.9) && !D.avoid(...a)) trees.push([a[0], a[1], r.in(0.7, 1.35) * (phone ? 1.15 : 1)]); }
     if (trees.length) { GROW.forest(trees, g, GROW.materials(), true)((u, v) => ground([u, v])); await breathe(); }
     return { U: [1, 0], V: [0, 1], root: g, wild, ground: (u, v) => ground([u, v]), ground0: { bounds: [-R, -R, R, R], shadows() {}, draw(c, view) {
@@ -212,7 +210,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
 
   // --- the bridge of route 41: cap3d.js draws it over the stage, as it does over the map ------------------------------
   async function bridgeStage(opts) {
-    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261223d'), fetch('data/bridge41.json').then((r) => r.json())]);
+    const [{ addCapCorridor3D }, meta] = await Promise.all([import('./cap3d.js?v=20261224a'), fetch('data/bridge41.json').then((r) => r.json())]);
     let layer = null, base = 0; const data = [], gl = renderer.getContext(), M = new THREE.Matrix4(), P = new THREE.Matrix4();
     const map = {
       terrain: { exaggeration: 1 }, getZoom: () => 17, getCenter: () => ({ lng: meta.origin[0], lat: meta.origin[1] }), getCanvas: () => canvas, triggerRepaint() {}, on() {}, off() {}, getSource() {}, getLayer() {}, getPaintProperty() {}, setPaintProperty() {},
@@ -336,7 +334,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
   // --- the tunnel has a canvas of its own ---------------------------------------------------------------------------------
   async function tunnelStage() {
     const box = document.createElement('div'); box.className = 'film-tunnel'; host.append(box);
-    try { const m = await import('./tunnel3d.js?v=20261223d'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
+    try { const m = await import('./tunnel3d.js?v=20261224a'), ride = await m.tunnelRide(box, { km: tunnelKm, phone }); return { own: box, ride, done() { ride.dispose(); box.remove(); } }; } catch (e) { box.remove(); throw e; }
   }
 
   // --- building ahead, freeing behind ------------------------------------------------------------------------------------
@@ -355,7 +353,7 @@ export async function openFilm(host, { list, country, phone = false, tunnelKm = 
   function prepare(key, opts = {}) {
     if (stages.has(key)) return stages.get(key).wait;
     const e = { st: null, gone: false }; stages.set(key, e);
-    const place = list.find((p) => p.type === key && p.id !== '-town');
+    const place = list.find((p) => p.type === (key === 'port' ? 'ship' : key) && p.id !== '-town');
     e.wait = (key === 'country' ? countryStage() : key === 'tunnel' ? tunnelStage() : key === 'bridge' ? bridgeStage(opts) : place ? placeStage(key, { ...opts, place, rail: key === 'town' ? list.find((p) => p.id === '-town') : null }) : Promise.reject(new Error('no such place: ' + key)))
       .then(async (st) => {
         if (e.gone || dead) { st.done(); return null; }

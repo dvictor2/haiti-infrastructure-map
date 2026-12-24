@@ -15,39 +15,44 @@ export const SCENES = [
   { id: 'net', shots: [{ id: 'net', stage: 'country', sec: 11, join: true, settle: true, poster: 9.5,
     tall: [[0, 66, -190, 104, 87, 6, 0, 46], [1, -6, -365, 462, 2, 2, 0, 46]], wide: [[0, -26, -180, 96, 78, 8, 0, 34], [1, -30, -330, 330, -4, -26, 0, 34]],
     show: { ends: [1, 0.999, 0, 1], names: [1, 0, 6, 7], arc: 1, arcO: [1, 0, 0.2, 1.4], net: [0, 1, 0.8, 7.6], pulse: [0, 1, 7.6, 8.4], train: [0, 1, 7, 10.6] } }] },
-  { id: 'links', shots: [{ id: 'links', stage: 'country', sec: 8, join: true, poster: 6.5,
+  { id: 'links', shots: [{ id: 'links', stage: 'country', sec: 7, join: true, poster: 6.5,
     tall: [[0, -6, -365, 462, 2, 2, 0, 46], [1, -44, -225, 282, 5, -3, 0, 46]], wide: [[0, -30, -330, 330, -4, -26, 0, 34], [1, -50, -300, 285, -6, -34, 0, 34]],
     show: { net: 1, netO: [1, 0.35, 0, 1.2], stops: [1, 0, 0, 1], rings: [0, 1, 0.6, 3.2], links: [0, 1, 2.2, 5], islands: [0, 1, 2.4, 3.2] } }] },
-  { id: 'bridge', at: [-72.175, 19.592], shots: [{ id: 'bridge', stage: 'bridge', sec: 10, from: 10.5, light: [[0, 0, 0, 330]],
+  { id: 'bridge', at: [-72.175, 19.592], shots: [{ id: 'bridge', stage: 'bridge', sec: 9, from: 10.5, light: [[0, 0, 0, 330]],
     tall: [[0, 50, -250, 50, -96, -170, 30, 46], [1, 200, 10, 52, 64, 104, 28, 46]], wide: [[0, 40, -270, 46, -90, -150, 34, 36], [1, 210, 20, 50, 74, 130, 30, 36]] }] },
-  { id: 'tunnel', shots: [{ id: 'tunnel', stage: 'tunnel', sec: 9, p: [0.3, 1] }] },
-  { id: 'station', at: [-71.93, 19.649], shots: [{ id: 'station', stage: 'town', sec: 8, settle: true, note: true, train: 11, light: [[0, 0, -300, 130]],
+  { id: 'tunnel', shots: [{ id: 'tunnel', stage: 'tunnel', sec: 8, p: [0.3, 1] }] },
+  { id: 'station', at: [-71.93, 19.649], shots: [{ id: 'station', stage: 'town', sec: 7, settle: true, note: true, train: 11, light: [[0, 0, -300, 130]],
     tall: [[0, -20, -352, 14, 24, -308, 6, 46], [1, -40, -392, 30, 6, -270, 3, 44]], wide: [[0, -34, -356, 13, 34, -300, 5, 40], [1, -90, -385, 34, 10, -270, 3, 40]] }] },
-  { id: 'town', at: [-71.93, 19.649], shots: [{ id: 'town', stage: 'town', train: 19, sec: 8, join: true, settle: true, note: true, light: [[0, 0, -120, 230]],
+  { id: 'town', at: [-71.93, 19.649], shots: [{ id: 'town', stage: 'town', train: 19, sec: 7, join: true, settle: true, note: true, light: [[0, 0, -120, 230]],
     tall: [[0, -40, -392, 30, 6, -270, 3, 44], [1, -90, -262, 46, 10, -80, 0, 46]], wide: [[0, -90, -385, 34, 10, -270, 3, 40], [1, -150, -262, 42, 10, -80, 2, 42]] }] },
-  { id: 'street', at: [-71.93, 19.649], shots: [{ id: 'street', stage: 'town', sec: 7, note: true, light: [[0, 30, -190, 70]],
+  { id: 'street', at: [-71.93, 19.649], shots: [{ id: 'street', stage: 'town', sec: 6, note: true, light: [[0, 30, -190, 70]],
     tall: [[0, 30, -206, 1.7, 60, -196, 2.4, 60], [1, 35, -206, 1.7, 65, -197, 2.4, 60]], wide: [[0, 30, -206, 1.7, 60, -196, 2.4, 50], [1, 35, -206, 1.7, 65, -197, 2.4, 50]] }] },
-  { id: 'clinic', at: [-71.849, 19.085], shots: [{ id: 'clinic', stage: 'clinic', sec: 8, note: true, light: [[0, 0, -10, 110]],
+  { id: 'clinic', at: [-71.849, 19.085], shots: [{ id: 'clinic', stage: 'clinic', sec: 7, note: true, light: [[0, 0, -10, 110]],
     tall: [[0, 30, -90, 9, -6, -10, 7, 48], [1, 52, -66, 24, -8, -2, 4, 48]], wide: [[0, 34, -78, 7, -10, -6, 8, 46], [1, 66, -58, 24, -10, 0, 4, 46]] }] },
   { id: 'water', at: [-72.65, 19.4], shots: [
     { id: 'drink', stage: 'drink', sec: 6, note: true, light: [[0, 0, 0, 120]], tall: [[0, 80, -92, 26, 2, 6, 0, 46], [1, 104, -58, 30, 4, 2, 0, 46]], wide: [[0, 105, -72, 26, -5, 0, 3, 42], [1, 122, -36, 30, -4, 2, 2, 42]] },
     { id: 'water', at: [-72.647, 18.516], stage: 'water', sec: 5, note: true, light: [[0, 30, 0, 150]], tall: [[0, 104, -42, 31, 17, -4, 0, 46], [1, 95, -61, 33, 19, 0, 0, 46]], wide: [[0, 118, -52, 30, 14, 6, 0, 42], [1, 104, -76, 32, 16, 4, 0, 42]] }] },
   { id: 'energy', at: [-72.323, 19.096], shots: [
     { id: 'dam', stage: 'dam', sec: 5, note: true, light: [[0, 0, 0, 170]], tall: [[0, -90, -174, 46, 13, 0, 6, 48], [1, -56, -184, 41, 14, 0, 6, 48]], wide: [[0, -90, -170, 45, 10, 0, 6, 42], [1, -52, -180, 38, 10, 0, 8, 42]] },
-    { id: 'wind', at: [-72.064, 18.595], stage: 'wind', sec: 5, note: true, light: [[0, 40, 0, 560]], tall: [[0, 300, -230, 34, 30, 6, 66, 50], [1, 276, -266, 48, 30, 6, 62, 50]], wide: [[0, 600, -420, 60, 40, 60, 45, 40], [1, 570, -480, 76, 40, 60, 45, 40]] },
-    { id: 'solar', at: [-72.647, 19.354], stage: 'solar', sec: 5, note: true, light: [[0, 0, 0, 170]], tall: [[0, -20, -74, 6, 8, 20, 1, 50], [1, -14, -86, 24, 10, 20, 0, 50]], wide: [[0, -20, -62, 5, 10, 20, 1, 46], [1, -14, -80, 24, 12, 20, 0, 46]] }] },
+    { id: 'wind', at: [-72.064, 18.595], stage: 'wind', sec: 4, note: true, light: [[0, 40, 0, 560]], tall: [[0, 300, -230, 34, 30, 6, 66, 50], [1, 276, -266, 48, 30, 6, 62, 50]], wide: [[0, 600, -420, 60, 40, 60, 45, 40], [1, 570, -480, 76, 40, 60, 45, 40]] },
+    { id: 'solar', at: [-72.647, 19.354], stage: 'solar', sec: 4, note: true, light: [[0, 0, 0, 170]], tall: [[0, -20, -74, 6, 8, 20, 1, 50], [1, -14, -86, 24, 10, 20, 0, 50]], wide: [[0, -20, -62, 5, 10, 20, 1, 46], [1, -14, -80, 24, 12, 20, 0, 46]] }] },
   { id: 'farm', at: [-72.192, 19.673], shots: [{ id: 'farm', stage: 'farm', sec: 6, note: true, light: [[0, 90, 60, 220]],
     tall: [[0, 170, 136, 34, 38, 24, 0, 46], [1, 186, 92, 30, 36, 20, 0, 46]], wide: [[0, 196, 150, 36, 40, 32, 0, 44], [1, 214, 92, 30, 36, 30, 0, 44]] }] },
   { id: 'campus', at: [-72.634, 19.244], shots: [{ id: 'campus', stage: 'campus', sec: 6, note: true, light: [[0, 0, 100, 190]],
     tall: [[0, -92, -40, 32, 6, 96, 0, 46], [1, -78, -44, 28, 6, 96, 2, 46]], wide: [[0, -110, -20, 30, 10, 100, 2, 42], [1, -78, -48, 26, 8, 100, 2, 42]] }] },
-  { id: 'port', at: [-72.35, 18.557], shots: [{ id: 'port', stage: 'ship', sec: 7, note: true, light: [[0, -60, 10, 200]],
-    tall: [[0, 60, -86, 8, -50, 16, 20, 50], [1, 88, -40, 20, -40, 14, 14, 50]], wide: [[0, 24, -122, 8, -60, 12, 18, 40], [1, 84, -76, 22, -44, 12, 12, 40]] }] },
+  { id: 'airport', at: [-72.505, 19.101], shots: [
+    { id: 'airport', stage: 'airport', sec: 4, from: 20, note: true, light: [[0, 300, 250, 230]], tall: [[0, 170, 203, 15, 284, 284, 9, 50], [1, 161, 162, 29, 305, 250, 10, 50]], wide: [[0, 172, 206, 22, 283, 276, 10, 42], [1, 150, 166, 30, 318, 222, 15, 42]] },
+    { id: 'takeoff', at: [-72.505, 19.101], stage: 'airport', sec: 5, from: 60.6, note: true, light: [[0, 280, 330, 230]], // the keys follow the plane, worked out second by second from its run (buildAirport)
+      tall: [[0, 160, 520, 42, 324.2, 8, -28.3, 26], [0.0935, 155.3, 520.9, 43.3, 398.7, 10.5, -31.3, 25.5], [0.268, 146.6, 522.7, 45.8, 471.7, 10, -34.2, 24.7], [0.4619, 136.9, 524.6, 48.5, 544.2, 6.9, -33.4, 23.7], [0.6604, 127, 526.6, 51.2, 617.1, 1.7, -28.6, 22.7], [1, 110, 530, 56, 742.1, -10.9, -17.3, 21]],
+      wide: [[0, 180, 466, 38, 360.7, 20.9, -18.4, 20], [0.0935, 175.5, 467.5, 39.3, 432.4, 28.8, -20.5, 19.6], [0.268, 167.1, 470.3, 41.8, 500.9, 31.2, -21.8, 18.8], [0.4619, 157.8, 473.4, 44.5, 569, 29, -19.2, 17.9], [0.6604, 148.3, 476.6, 47.2, 637.8, 23.2, -12.5, 17], [1, 132, 482, 52, 756.5, 6.8, 2.5, 15.5]] }] },
+  { id: 'port', at: [-72.35, 18.557], shots: [{ id: 'port', stage: 'port', sec: 7, from: 40, note: true, light: [[0, -20, 30, 200]],
+    tall: [[0, 110, -110, 9, 4, 0, 18, 52], [1, 116, -118, 50, 2, 30, 8, 52]], wide: [[0, 132, -100, 9, -4, 0, 18, 42], [1, 118, -156, 36, -8, 20, 0, 37]] }] },
   { id: 'end', shots: [{ id: 'end', stage: 'country', sec: 40, stay: true,
     tall: [[0, -90, -400, 410, 5, -4, 0, 46], [1, 80, -400, 410, 5, -4, 0, 46]], wide: [[0, -140, -330, 300, -10, -28, 0, 34], [1, 60, -345, 300, -10, -28, 0, 34]],
     show: { net: 1, pulse: 1, rings: 1, links: 1 } }] },
 ];
 // The sharp pieces of painted ground, where a camera comes close: [u, v, side in metres].
-const PATCHES = { town: [[0, -290, 150], [50, -196, 110]], clinic: [[-4, -20, 170]], drink: [[0, 0, 200]], water: [[30, 0, 240]], farm: [[90, 60, 300]], campus: [[0, 90, 260]], dam: [[0, 0, 260]] };
+const PATCHES = { town: [[0, -290, 150], [50, -196, 110]], clinic: [[-4, -20, 170]], drink: [[0, 0, 200]], water: [[30, 0, 240]], farm: [[90, 60, 300]], campus: [[0, 90, 260]], dam: [[0, 0, 260]], airport: [[290, 250, 240], [230, 350, 170]], port: [[-10, 30, 200], [90, 10, 90]] };
 export const SHOTS = SCENES.flatMap((s, n) => s.shots.map((x) => ({ at: s.at, ...x, scene: n, name: s.id })));
 const FADE = 600;
 export const pic = (s, kind, poster, v) => `assets/tour/${s.id}${poster && s.poster ? '-full' : ''}-${kind}.webp?v=${v}`; // v: TOUR_PICS in app.js
@@ -109,7 +114,7 @@ export function openTour(box, c) {
   }
   function openFilm() {
     if (c.no3d || gone) return;
-    import('./film3d.js?v=20261223d').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
+    import('./film3d.js?v=20261224a').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
       if (!f) return;
       if (gone) return f.dispose();
       film = f; film.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost(); });
@@ -177,7 +182,7 @@ export function openTour(box, c) {
   const kick = (s) => `${esc(c.kick(s))}${s.note ? `<small>${t('pic.note')}</small>` : ''}`;
   const esc = (x) => String(x).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[m]);
   function say(s) {
-    words.innerHTML = `<div class="tour-say"><p class="tour-kick">${kick(s)}</p><h2>${t(`tour.${s.name}.t`, c.numbers)}</h2><p>${t(`tour.${s.name}.p`, c.numbers)}</p></div>`;
+    words.innerHTML = `<div class="tour-say"><p class="tour-kick">${kick(s)}</p><h2>${t(`tour.${s.name}.t`, c.numbers)}</h2><p>${t(`tour.${s.name}.p`, c.numbers).replace('Port-au-Prince', '<span class="one">$&</span>')}</p></div>`;
     const end = !!s.stay;
     box.classList.toggle('at-end', end); q('.tour-end').hidden = !end; q('[data-s]').hidden = end; q('[data-n]').disabled = end; q('[data-b]').disabled = s.scene === 0;
     q('.tour-keys').hidden = false; playB.hidden = c.still || end;

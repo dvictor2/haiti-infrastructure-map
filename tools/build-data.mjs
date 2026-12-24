@@ -23,7 +23,11 @@ const RENAMES = {
   'Cayes to Jeremie': 'Les Cayes to Jérémie',
   'Saint-Mark to PAP': 'Saint-Marc to Port-au-Prince',
   'Anse A pitre to Jacmel': 'Anse-à-Pitre to Jacmel',
-  'Jacmel to P-Goave': 'Jacmel to Petit-Goâve',
+  'Jacmel to P-Goave': 'Jacmel to Grand-Goâve', // where it really meets route 2 (route check, row 30)
+  'BRIDGE #2: Pestel to Grande Cayemite & Island Spine (1.9km Bridge)': 'BRIDGE #2: Pestel to Grande Cayemite & Island Spine (5.3km Bridge)', // the crossing as drawn (row 20)
+  "PROPOSED Central Border Link: Hinche & Mirebalais to Belladère (DR Border)": "PROPOSED Central Border Link: Hinche to Belladère (DR Border)", // the line passes 20 km from Mirebalais (row 18, decided without the user)
+  "ISLAND SPINE #3: Île de la Tortue Ridge Corridor (Pointe Ouest to Pointe Est)": "ISLAND SPINE #3: Île de la Tortue Coast Corridor (Pointe Ouest to Pointe Est)", // it runs by the shore (row 17, decided without the user)
+  "LOCAL (Grand'Anse): Voldrogue River Feeder (Jérémie → Moron → Chambellan → Beaumont)": "LOCAL (Grand'Anse): Voldrogue River Feeder (Jérémie → Moron → Chambellan)", // ends at Chambellan (row 25, decided without the user)
   'Jacmel to PAP': 'Jacmel to Port-au-Prince',
   'Jacmel to Cayes': 'Jacmel to Les Cayes',
   'PAP to Jimani(DR)': 'Port-au-Prince to Jimaní (DR)',

@@ -1,10 +1,10 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261223d';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261223d';
-import { DEM_URL, demRequest, addDemRepair, repairPixels } from './heights.js?v=20261223d';
-import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261223d';
+import { t, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261224a';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261224a';
+import { DEM_URL, demRequest, addDemRepair, repairPixels } from './heights.js?v=20261224a';
+import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261224a';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -180,7 +180,7 @@ const state = {
     }
   })(),
   devThemes: new Set(['energy', 'water', 'agri', 'housing', 'air', 'mining']),
-  devStatus: new Set(['proposed', 'potential']), // Existing starts off: open data can mislead (e.g. water kiosks)
+  devStatus: new Set(['proposed', 'potential']), // 'existing' (shown as "On the map today") starts off: open data can mislead (e.g. water kiosks)
   pop: false,
   devKeep: false, // development sites stay on the map outside their own section
   page: null, // open page: 'routes', 'places', 'trip', 'numbers', 'dev', 'dept:<name>' or 'coll:<key>'
@@ -530,7 +530,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261223d`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261224a`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -1589,7 +1589,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261223d')
+  import('./tunnel3d.js?v=20261224a')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1670,7 +1670,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261223d')
+  const load = (start) => import('./walk3d.js?v=20261224a')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -2240,9 +2240,22 @@ function wireRoutes(box, key, move) {
   if (move) homeView();
 }
 
+// A search for a town first shows the places people look for there: the town, its airport, port, new town and stations.
+// Everything else follows as before, so the cut at 40 results never hides them.
+const FIND_FIRST = { city: -60, town: -60, airportHub: -55, airportNew: -55, airportUpgrade: -55, airportIntl: -54, airfield: -53, portHub: -50, port: -49, newTown: -45, terminal: -42, station: -40 };
+const findFirst = (kind, names, terms) => {
+  if (!(kind in FIND_FIRST)) return null;
+  const first = terms[0].split(/[^a-z0-9]+/).find(Boolean); // "cap" of "cap-haitien"
+  const hit = names.some((x) => { const n = norm(x); return terms.every((w) => n.includes(w)) && (kind === 'station' ? n.startsWith(terms[0]) : n.split(/[^a-z0-9]+/).some((w) => w.startsWith(first))); });
+  return hit ? FIND_FIRST[kind] : null;
+};
+// Words people use that the data does not have: the town of an airport named after a person, and other words for a kind of place.
+const FIND_TOWN = { PAP: 'Port-au-Prince' };
+const PAP_NAMES = /potoprens|puerto principe|porto principe/; // how the capital is called in Creole, Spanish and Portuguese
+const FIND_ALSO = { hospital: 'hospital hôpital lopital', wind: 'éoliennes eolyen eólicos eólicas turbines' };
 function runSearch(q) {
   const box = $('#results');
-  const terms = norm(q).split(/\s+/).filter(Boolean);
+  const terms = norm(q).replace(PAP_NAMES, 'port-au-prince').split(/\s+/).filter(Boolean);
   if (!terms.length) {
     // Nothing typed yet: the biggest places, one tap away.
     const big = tripPlaces().filter((f) => f.properties.category === 'city').sort((a, b) => (stats?.places[b.properties.id]?.p5 ?? 0) - (stats?.places[a.properties.id]?.p5 ?? 0)).slice(0, 6);
@@ -2261,15 +2274,17 @@ function runSearch(q) {
     const hay = norm(`${no} ${displayName(p)} ${p.name} ${displaySub(p)} ${p.dept} ${p.original} ${catLabel(p.category)} ${modeText(p) ?? ''} ${p.mode ?? ''} ${p.tunnel ?? ''}`);
     if (terms.every((w) => hay.includes(w))) {
       const score = (norm(displayName(p)).startsWith(terms[0]) ? 0 : 10) + p.sort + (p.tier === 'local' ? 5 : 0);
-      hits.push([score, f]);
+      hits.push([findFirst(p.category, [displayName(p)], terms) ?? score, f]);
     }
   }
-  for (const f of dev?.features ?? []) {
-    const p = f.properties;
-    if (p.kind === 'protectedLabel' || (!p.name && p.status === 'existing')) continue;
-    const hay = norm(`${devName(p)} ${p.name ?? ''} ${p.place ?? ''} ${p.dept ?? ''} ${t(`theme.${p.theme}`)[0]}`);
-    if (terms.every((w) => hay.includes(w))) hits.push([(norm(devName(p)).startsWith(terms[0]) ? 5 : 20) + (p.status === 'existing' ? 5 : 0), f]);
-  }
+  const findDev = (more) => (dev?.features ?? []).forEach((f) => {
+    const p = f.properties, town = FIND_TOWN[p.iata] ?? '';
+    if (p.kind === 'protectedLabel' || (!p.name && p.status === 'existing')) return;
+    const hay = norm(`${devName(p)} ${p.name ?? ''} ${p.place ?? ''} ${town} ${p.dept ?? ''} ${t(`theme.${p.theme}`)[0]} ${more ? `${t(`kind.${p.kind}`)} ${FIND_ALSO[p.kind] ?? ''}` : ''}`);
+    if (terms.every((w) => hay.includes(w))) hits.push([findFirst(p.kind, [p.name, p.place, placeOf(p), town], terms) ?? (norm(devName(p)).startsWith(terms[0]) ? 5 : 20) + (p.status === 'existing' ? 5 : 0), f]);
+  });
+  findDev();
+  if (!hits.length) findDev(true); // only when nothing was found, so other searches stay as they are
   hits.sort((a, b) => a[0] - b[0]);
   box.innerHTML = hits.length
     ? `<p class="results-head">${hits.length === 1 ? t('res.one') : t('res.count', { n: hits.length })}</p><ul class="list">${hits.slice(0, 40).map(([, f]) => itemHTML(f)).join('')}</ul>`
@@ -2574,11 +2589,14 @@ function devWhy(p) {
   if (p.basis) return devWhyBase(p) + t(`why.basis.${p.basis}`);
   return devWhyBase(p);
 }
+// On the map today, but not things that work or stand idle: their page does not say "condition not checked".
+const NO_CONDITION = new Set(['fault', 'protected', 'protectedLabel', 'cable', 'landing']);
+const pageStatus = (p) => (p.status === 'existing' && !NO_CONDITION.has(p.kind) ? t('dev.unchecked').replace(/\.$/, '') : statusLabel(p));
+const FLAT_SEWER = 2; // metres of fall per km: below it sewage hardly flows by itself
 function devWhyBase(p) {
   if (p.status === 'existing') {
-    if (p.approx) return t('dev.approx');
     if (p.kind === 'fault') return t('why.fault', { slip: p.slip ?? '—' });
-    return t('dev.mapped', { src: t(`src.${p.src}`) });
+    return p.approx ? t('dev.approx') : t('dev.mapped', { src: t(`src.${p.src}`) });
   }
   const v = {
     ...p, place: placeOf(p, true),
@@ -2591,6 +2609,7 @@ function devWhyBase(p) {
   if (p.kind === 'waterPlant' && p.river && p.river !== 'canal') v.river = t('why.waterRiver', { river: p.river });
   if (p.kind === 'sewagePlant' && p.coast) v.coast = t('why.sewageCoast');
   if (p.kind === 'sewagePlant' && p.pump) return t('why.sewagePump', v);
+  if (p.kind === 'sewagePlant' && p.drop / p.km < FLAT_SEWER) return t('why.sewageFlat', v);
   if (p.kind === 'techHub' && p.landing) v.landing = t('why.techLanding', { landing: p.landing });
   if (p.kind === 'borderZone' && !p.corridor) return t('why.borderMarket', v);
   if (p.kind === 'airportUpgrade') {
@@ -2687,7 +2706,7 @@ function renderDevDetail(f) {
       <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
       <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t('btn.gmaps')}</a>
     </div>
-    <div class="badges"><span class="badge ${p.status}">${statusLabel(p)}</span></div>
+    <div class="badges"><span class="badge ${p.status}">${esc(pageStatus(p))}</span></div>
     <p class="lead">${esc(devWhy(p))}</p>
     ${p.id === 'd9025' || p.farm ? `<p class="lead">${esc(t(p.farm ? 'why.farmland' : 'why.airportHub.site'))}</p>` : ''}
     ${facts.length ? `<div class="facts">${facts.map(([v, k]) => factHTML(v, esc(k), k === t('fact.dept') && v === p.dept ? 'dept' : null, '', k === t('fact.dept') ? 'mapf' : null)).join('')}</div>` : ''}
@@ -3689,7 +3708,7 @@ function runTrip(move) {
 // The tour (tour.js): a film over the whole screen, in place of the map. A step in the history, so Back closes it.
 // ===========================================================================
 let tour = null; // what is on screen
-const TOUR_PICS = '4'; // raise it when the tour's pictures are taken again
+const TOUR_PICS = '7'; // raise it when the tour's pictures are taken again
 // The first picture is fetched once the page is quiet, so that the film starts at once.
 setTimeout(() => navigator.connection?.saveData || (new Image().src = `assets/tour/today-${innerWidth <= 760 && innerHeight > innerWidth ? 'tall' : 'wide'}.webp?v=${TOUR_PICS}`), 6000);
 const startTour = () => (state.page || state.selected != null ? goHome() : null, go({ ov: 'tour' }, { move: false }));
@@ -3729,7 +3748,7 @@ function openTourScreen() {
   const others = [...document.body.children].filter((c) => c !== box && !c.inert && c.tagName !== 'SCRIPT');
   for (const c of others) c.inert = true;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, saving = !!navigator.connection?.saveData, data = tourData();
-  const place = { bridge: () => 'Hinche – Cap-Haïtien', drink: 'd2350', water: 'd2363', dam: 'd2463', clinic: 'd2549', farm: 'd2415', campus: 'd2620', station: 'd2512', town: 'd2512', street: 'd2512' };
+  const place = { bridge: () => 'Hinche – Cap-Haïtien', drink: 'd2350', water: 'd2363', dam: 'd2463', clinic: 'd2549', farm: 'd2415', campus: 'd2620', airport: () => t(PLACE_NAMES['Artibonite Valley']), takeoff: () => t(PLACE_NAMES['Artibonite Valley']), port: 'd2513', station: 'd2512', town: 'd2512', street: 'd2512' };
   const me = (tour = {
     film: null, gone: false,
     close() {
@@ -3747,7 +3766,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261223d').then((m) => {
+  import('./tour.js?v=20261224a').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -3755,7 +3774,7 @@ function openTourScreen() {
       kick: (s) => {
         if (s.id === 'today' || s.id === 'net') return `${data.country.trip.a.name} → ${data.country.trip.b.name}`;
         if (s.id === 'links' || s.id === 'end') return t('tour.links.k');
-        const p = place[s.id], type = t(`exp.${{ port: 'ship', street: 'town' }[s.id] ?? s.id}`);
+        const p = place[s.id], type = t(`exp.${{ port: 'ship', takeoff: 'airport', street: 'town' }[s.id] ?? s.id}`);
         return p ? `${type} · ${typeof p === 'function' ? p() : placeOf(devById.get(p).properties)}` : type;
       },
       close: () => closeOverlay(),
@@ -4412,7 +4431,7 @@ function maybeLoadModels() {
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261223d')
+  import('./models3d.js?v=20261224a')
     .then((m) => {
       m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
@@ -4442,7 +4461,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261223d')
+  cap3dPromise ??= import('./cap3d.js?v=20261224a')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,

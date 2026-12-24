@@ -110,7 +110,7 @@ export function createLines(ctx) {
   function title(f) {
     const p = f.properties;
     if (!isRail(f)) return { text: ctx.displayName(p) };
-    if (!/\sto\s/i.test(p.name)) return { text: p.name.replace(/\s*Ridge Corridor$/i, '') };
+    if (!/\sto\s/i.test(p.name)) return { text: p.name.replace(/\s*(Ridge|Coast) Corridor$/i, '') };
     const { stops } = line(f);
     const via = p.name.match(/\svia\s+(.+)$/i)?.[1];
     return { a: stops[0].name, b: stops.at(-1).name, text: `${stops[0].name} – ${stops.at(-1).name}`, sub: via ? t('route.via', { name: via }) : /coast$/i.test(p.name) ? t('route.coast') : '' };
