@@ -23,7 +23,7 @@ const GROUP_OF = new Map(Object.values(GROUPS).flatMap((g) => g.ids.map((id) => 
 export const routeColor = (id, sat) => (GROUP_OF.get(Number(id)) ?? GROUPS.core)[sat ? 'sat' : 'map'];
 
 export function createLines(ctx) {
-  const { t, esc, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE } = ctx;
+  const { t, esc, placeName, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE } = ctx;
   const isRail = (f) => f.properties.mode === RAIL_MODE && f.geometry.type === 'LineString';
   const rail = () => ctx.plan().features.filter(isRail).sort((a, b) => a.properties.id - b.properties.id);
 
@@ -92,6 +92,7 @@ export function createLines(ctx) {
     stops = stops.filter((s) => !ends.includes(s) && s.d > 1.5 && s.d < total - 1.5);
     stops = [ends[0], ...stops, ends[1]];
     for (const s of stops) if (/border/i.test(s.name)) [s.name, s.border] = [s.name.replace(/\s*border\s*/i, ''), true];
+    for (const s of stops) [s.full, s.name] = [s.name, placeName(s.name)]; // full: the official name, for the search
     if (p.id === 41) rivers.push({ bridge3d: true, name: t('route.bridgeLen', { m: fmtM(BRIDGE41.m) }), d: flip(projectOn(f, BRIDGE41.at).d), pt: BRIDGE41.at });
     return { f, id: p.id, total, rev, stops, marks: rivers, flip };
   }
@@ -110,10 +111,10 @@ export function createLines(ctx) {
   function title(f) {
     const p = f.properties;
     if (!isRail(f)) return { text: ctx.displayName(p) };
-    if (!/\sto\s/i.test(p.name)) return { text: p.name.replace(/\s*(Ridge|Coast) Corridor$/i, '') };
+    if (!/\sto\s/i.test(p.name)) return { text: placeName(p.name.replace(/\s*(Ridge|Coast) Corridor$/i, '')) };
     const { stops } = line(f);
     const via = p.name.match(/\svia\s+(.+)$/i)?.[1];
-    return { a: stops[0].name, b: stops.at(-1).name, text: `${stops[0].name} – ${stops.at(-1).name}`, sub: via ? t('route.via', { name: via }) : /coast$/i.test(p.name) ? t('route.coast') : '' };
+    return { a: stops[0].name, b: stops.at(-1).name, text: `${stops[0].name} – ${stops.at(-1).name}`, full: `${stops[0].full} – ${stops.at(-1).full}`, sub: via ? t('route.via', { name: placeName(via) }) : /coast$/i.test(p.name) ? t('route.coast') : '' };
   }
   const no = (id, cls = '') => `<span class="no ${cls}" style="--r:${routeColor(id)}">${id}</span>`;
 

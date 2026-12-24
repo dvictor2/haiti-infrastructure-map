@@ -114,7 +114,7 @@ export function openTour(box, c) {
   }
   function openFilm() {
     if (c.no3d || gone) return;
-    import('./film3d.js?v=20261224a').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
+    import('./film3d.js?v=20261224b').then((m) => (gone ? null : m.openFilm(host, { list: c.list, country: c.country, phone: c.phone, tunnelKm: c.tunnelKm }))).then((f) => {
       if (!f) return;
       if (gone) return f.dispose();
       film = f; film.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost(); });

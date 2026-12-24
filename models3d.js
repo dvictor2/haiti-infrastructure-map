@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { t } from './i18n.js?v=20261224a';
+import { t } from './i18n.js?v=20261224b';
 
 const MODELS = 'assets/models/';
 const MIN_ZOOM = 14;
@@ -405,7 +405,7 @@ async function buildAirport({ runway, item }, ctx0) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
   const rot = yaw(heading(dir[0], dir[1]));
-  const { BUILD, AIR, airliner } = await import('./places3d.js?v=20261224a');
+  const { BUILD, AIR, airliner } = await import('./places3d.js?v=20261224b');
   const term = await BUILD.airport({ brg: (Math.atan2(dir[0], dir[1]) * 180) / Math.PI + (AIR.side < 0 ? 0 : 180), len }, ctx0, KIT);
   const { scene, ctx } = term;
   const o = new THREE.Group(), plane = airliner(0); plane.rotation.y = -Math.PI / 2; o.add(plane); scene.add(o); // this one points along +Z
@@ -676,7 +676,7 @@ async function buildShip({ dock, sea }, ctx) {
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
 export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261224a').then((m) => m.BUILD[type](site, ctx, KIT));
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261224b').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: (site, ctx) => (site.brg == null || (ctx.walk && !ctx.stroll) ? buildShip : drawn('port'))(site, ctx), // on the map and in the street walk (ctx.stroll): the whole port; in the tour's film: the ship alone, sailing in
   town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
 

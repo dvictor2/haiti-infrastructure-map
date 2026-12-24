@@ -66,6 +66,10 @@ The rest of the map in that picture: OpenStreetMap contributors (ODbL), OpenFree
 
 `places3d.js` (new town, farm hub, dam, wastewater plant, hospital, drinking water plant, research and training campus) and the street walk (`walk3d.js`) are our own work: shapes and pictures are drawn in the browser by code. It reuses only the coconut palm and the city bus listed above, and the train and station parts for the town's stop.
 
+## The ride by car (`road3d.js`)
+
+The ride along route 30 uses `train-power-car`, `train-trailer-car` and `catenary-mast` (3DAssets.dev, CC0), `concrete-diff.jpg` and `ballast-diff.jpg` (Poly Haven, CC0). Road, bridges, cars, signs, fields, palms and river are our own work, drawn in the browser by code. Heights: Mapzen terrain, AWS Open Data. River: OpenStreetMap contributors (ODbL). No satellite photo is in it.
+
 ## Adding a model
 
 1. Check the licence first (CC0 preferred; CC BY only with the attribution added here). No NC / no-redistribution assets (TurboSquid-style licences forbid downloadable web files).

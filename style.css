@@ -572,6 +572,37 @@ body.in-tunnel .maplibregl-control-container { visibility: hidden; }
 .walk-pop .btn { box-shadow: 0 3px 14px rgb(0 0 0 / 0.4); }
 .walk-pop .maplibregl-popup-tip { border-top-color: var(--red); border-bottom-color: var(--red); }
 @media (max-width: 760px) { .walk-hint { left: auto; right: 14px; max-width: calc(100% - 176px); transform: none; text-align: left; } .walk-name { max-width: 270px; } }
+/* The ride by car along route 30 (road3d.js), over the whole screen. */
+.road-ride { position: fixed; z-index: 60; inset: 0; overflow: hidden; background: #c9dbe6; color: #fff; user-select: none; -webkit-user-select: none; animation: walk-in 0.25s; transition: opacity 0.25s; }
+.road-ride.off { opacity: 0; pointer-events: none; }
+.road-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.road-canvas:active { cursor: grabbing; }
+.road-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgb(10 18 24 / 0.5), transparent 150px), linear-gradient(transparent calc(100% - 190px), rgb(10 18 24 / 0.6)); }
+.road-ride header { position: absolute; top: calc(14px + env(safe-area-inset-top, 0px)); left: 18px; right: 14px; display: flex; justify-content: space-between; gap: 12px; pointer-events: none; }
+.road-ride header b { display: block; font-size: 20px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; }
+.road-ride header p { margin: 3px 0 0; font-size: 14px; }
+.road-ride button { pointer-events: auto; }
+.road-ride .round-btn { flex: none; width: 46px; height: 46px; background: #fff; color: var(--ink); box-shadow: 0 2px 10px rgb(0 0 0 / 0.3); }
+.road-ride footer { position: absolute; left: 18px; right: 14px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 12px; pointer-events: none; }
+.road-ride footer p { margin: 0; font-size: 13px; line-height: 1.35; }
+.road-ride footer small { display: block; margin-top: 2px; font-size: 11px; opacity: 0.85; }
+.road-acts { display: flex; align-items: center; gap: 10px; }
+.road-round, .road-pill { height: 48px; border-radius: 24px; background: rgb(14 22 28 / 0.6); color: #fff; }
+.road-round { display: grid; place-items: center; width: 48px; }
+.road-round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.road-pill { padding: 0 20px; font-size: 15px; font-weight: 600; }
+.road-acts button:disabled { opacity: 0.5; }
+.road-ride button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.road-bar { height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.32); overflow: hidden; }
+.road-bar i { display: block; width: 0; height: 100%; background: #fff; }
+.road-cover { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; transition: opacity 0.5s; }
+.road-cover[hidden] { display: none; }
+.road-cover.wait { background: #c9dbe6; color: #22323c; pointer-events: none; }
+.road-cover.wait.done { opacity: 0; }
+.road-cover.end { background: rgb(10 18 24 / 0.5); }
+.road-cover p { margin: 0; font-size: 17px; line-height: 1.4; }
+.road-cover button { height: 52px; margin-top: 18px; padding: 0 28px; border-radius: 26px; background: #fff; color: #17222a; font-size: 16px; font-weight: 700; }
+@media (min-width: 760px) { .road-ride header { left: 28px; right: 24px; top: 22px; } .road-ride header b { font-size: 26px; } .road-ride footer { left: 28px; right: 24px; bottom: 24px; } }
 /* 3D experience */
 .x3d-spot { position: relative; min-width: 0; }
 .x3d-spot .x3d-card { width: 100%; }
@@ -778,7 +809,8 @@ button.cover-pic:hover .pic { transform: scale(1.03); }
   .cap3d-bar { width: calc(100vw - 20px); }
   .cap3d-btn { padding: 0 12px; }
   .tunnel-label { left: 50%; bottom: calc(var(--tab) + 150px); }
-  .toast { bottom: auto; top: calc(var(--top) + 14px); }
+  /* Centred in the room left of the map's own buttons (layers and 3D). */
+  .toast { bottom: auto; top: calc(var(--top) + 14px); left: calc((100% - 146px) / 2); max-width: calc(100% - 170px); width: max-content; text-align: center; }
 }
 @media (max-width: 760px) and (max-height: 560px) { .home h1 { font-size: 22px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

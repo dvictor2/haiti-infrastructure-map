@@ -1,6 +1,6 @@
-import { DEV } from './i18n-dev.js?v=20261224a';
-import { UX } from './i18n-ux.js?v=20261224a';
-import { NET } from './i18n-net.js?v=20261224a';
+import { DEV } from './i18n-dev.js?v=20261224b';
+import { UX } from './i18n-ux.js?v=20261224b';
+import { NET } from './i18n-net.js?v=20261224b';
 
 // Interface translations. Place and route names from the plan are proper names and stay as written.
 // Languages: the five most spoken in the Americas, including Haitian Creole.
@@ -697,7 +697,7 @@ const S = {
     'toast.copied': 'Lyen an kopye',
     'stat.rail': "gwo wout tren + otowout",
     'stat.rings': 'Periferik · +{n} mikwo',
-    'stat.stations': "estasyon sou wout wonn (Pòt)",
+    'stat.stations': "estasyon sou wout wonn (Pòtay)",
     'stat.islands': 'zile ki konekte',
     'cat.corridor': ["Gwo wout nan mòn, tankou nan peyi La Swis", "Gwo wout nan mòn, tankou nan peyi La Swis", "Tren + otowout · pase nan fon ak nan tinèl baz"],
     'cat.trunk': ["Premye gwo wout yo", "Premye gwo wout yo", "Tren + otowout · ki te nan plan orijinal la"],
@@ -706,7 +706,7 @@ const S = {
     'cat.ring': ["Wout ki fè wonn vil yo (Periferik)", "Periferik", "11 Periferik + mikwo-periferik"],
     'cat.urban': ["Ti wonn lavil ak pò", "Ti wonn lavil / pò", "Lari lavil, BRT ak wout pou rive nan pò · vini pi pre"],
     'cat.feeder': ["Wout lokal", "Wout lokal", "Wout komin yo · vini pi pre"],
-    'cat.station': ["Estasyon sou wout ki fè wonn vil yo (Pòt)", "Estasyon sou wout wonn (Pòt)", "Kote gwo wout yo kontre ak yon Periferik · vini pi pre"],
+    'cat.station': ["Estasyon sou wout ki fè wonn vil yo (Pòtay)", "Estasyon sou wout wonn (Pòtay)", "Kote gwo wout yo kontre ak yon Periferik · vini pi pre"],
     'cat.terminal': ['Tèminal Ro-Ro', 'Tèminal fery', ''],
     'cat.rivercross': ["Pon sou rivyè", "Pon sou rivyè", "Kote gwo wout yo travèse gwo rivyè yo"],
     'cat.water': ['Rivyè, lak ak bè', 'Dlo', ''],
@@ -738,7 +738,7 @@ const S = {
     'badge.tunnel': 'Tinèl baz',
     'tunnel.phrase': 'tinèl baz {name}',
     'badge.rail': "Tren ant vil + otowout 4 vwa",
-    'note.station': "Li plase kote yon gwo wout nasyonal kontre ak Periferik sa a. Se la moun ka soti nan tren pou monte bis, epi se la machandiz ka pase (“Pòt”).",
+    'note.station': "Li plase kote yon gwo wout nasyonal kontre ak Periferik sa a. Se la moun ka soti nan tren pou monte bis, epi se la machandiz ka pase (“Pòtay”).",
     'note.terminal': "Se la yon fery Ro-Ro eksprès rive: machin ak machandiz monte epi desann sou yon ranp.",
     'note.rivercross': "Isit la, yon gwo wout nasyonal oswa yon Periferik travèse yon rivyè ki sou kat la. Fò gen yon pon la.",
     'note.serves': 'Li sèvi:',
@@ -781,8 +781,15 @@ for (const code of Object.keys(NET)) Object.assign(S[code], NET[code]);
 
 let current = 'en';
 
-// A language the visitor picked from the menu wins; otherwise follow the browser's languages, else English.
+// ?lang=ht in the address: null when there is none, or when it is not one of ours.
+export const langInLink = () => {
+  const code = new URLSearchParams(location.search).get('lang')?.toLowerCase();
+  return LANGS.some((l) => l.code === code) ? code : null;
+};
+// A language named in the link wins, then the one the visitor picked from the menu, then the browser's languages, else English.
+// The link's language is not remembered: someone else's link must not change what the visitor chose for the next visits.
 export function pickInitialLang() {
+  if (langInLink()) return langInLink();
   try {
     const saved = localStorage.getItem('langChosen');
     if (saved && S[saved]) return saved;
@@ -809,6 +816,62 @@ export function setLang(code, { remember = false } = {}) {
 
 export const getLang = () => current;
 export const locale = () => LANGS.find((l) => l.code === current)?.locale ?? 'en-US';
+
+// Places as people call them in Creole (the user's own list, 2026-12-24). Only the Creole version shows them; the data keeps
+// the official names, and the search finds both in every language.
+const NAMES_HT = {
+  'Port-au-Prince': 'Pòtoprens', 'Cap-Haïtien': 'Okap', 'Gonaïves': 'Gonayiv', 'Saint-Marc': 'Sen Mak', 'Port-de-Paix': 'Pòdepè',
+  'Môle-Saint-Nicolas': 'Mòl Sen Nikola', 'Jean-Rabel': 'Janrabèl', 'Fort-Liberté': 'Fòlibète', 'Ouanaminthe': 'Wanament', 'Hinche': 'Ench',
+  'Mirebalais': 'Mibalè', 'Belladère': 'Beladè', 'Jérémie': 'Jeremi', 'Miragoâne': 'Miragwàn', 'Les Cayes': 'Okay', 'Port-Salut': 'Pòsali',
+  'Tiburon': 'Tibiwon', 'Jacmel': 'Jakmèl', 'Anse-à-Pitre': 'Ansapit', 'Petit-Goâve': 'Ti Gwav', 'Gros-Morne': 'Gwo Mòn', 'Île-à-Vache': 'Ilavach',
+  'Grande Cayemite': 'Gran Kayimit', 'Île de la Tortue': 'Latòti', 'Île de la Gonâve': 'Lagonav', 'Anse-à-Galets': 'Ans Galèt',
+};
+// Names of the plan that the data gives in English: [Creole, Spanish, Portuguese, French]. English shows them as they are.
+const SAID = {
+  'Belladère Border': ['Fwontyè Beladè', 'Frontera de Belladère', 'Fronteira de Belladère', 'Frontière de Belladère'],
+  'Cayemites': ['Kayimit yo', ...Array(3).fill('Cayemites')],
+  'Biggest metal mines': ['Pi gwo min metal', 'Mayores minas de metales', 'Maiores minas de metais', 'Plus grandes mines de métaux'],
+  'MSP — Maximum Security Prison': ['Prizon sekirite maksimòm', 'Prisión de máxima seguridad', 'Prisão de segurança máxima', 'Prison de haute sécurité'],
+  'Strategic Place #2': ['Kote estratejik #2', 'Lugar estratégico #2', 'Local estratégico #2', 'Site stratégique #2'],
+  'Strategic Place #5': ['Kote estratejik #5', 'Lugar estratégico #5', 'Local estratégico #5', 'Site stratégique #5'],
+  'Caracol Industrial Park': ['Pak endistriyèl Karakòl', 'Parque industrial de Caracol', 'Parque industrial de Caracol', 'Parc industriel de Caracol'],
+  'Haiti–DR border': ['Fwontyè Ayiti–RD', 'Frontera Haití–RD', 'Fronteira Haiti–RD', 'Frontière Haïti–RD'],
+  'Artibonite River': ['Rivyè Latibonit', 'Río Artibonito', 'Rio Artibonite', 'Fleuve Artibonite'],
+  'Momance River': ['Rivyè Momance', 'Río Momance', 'Rio Momance', 'Rivière Momance'],
+  'Lake Miragoâne': ['Lak Miragwàn', 'Lago Miragoâne', 'Lago Miragoâne', 'Étang de Miragoâne'],
+  'Small Lake Miragoâne': ['Ti Lak Miragwàn', 'Pequeño lago Miragoâne', 'Pequeno lago Miragoâne', 'Petit étang de Miragoâne'],
+  'Lake Azuéi': ['Lak Azuéi', 'Lago Azuéi', 'Lago Azuéi', 'Lac Azuéi'],
+  'Fort-Liberté Bay': ['Bè Fòlibète', 'Bahía de Fort-Liberté', 'Baía de Fort-Liberté', 'Baie de Fort-Liberté'],
+  'Les Cayes to Île-à-Vache': ['Okay – Ilavach', ...Array(3).fill('Les Cayes – Île-à-Vache')],
+  'Pestel to Grande Cayemite & Island Spine': ['Pestel – Gran Kayimit ak wout zile a', 'Pestel – Grande Cayemite y la vía de la isla', 'Pestel – Grande Cayemite e a via da ilha', 'Pestel – Grande Cayemite et la route de l’île'],
+  'Port-de-Paix to Île de la Tortue': ['Pòdepè – Latòti', ...Array(3).fill('Port-de-Paix – Île de la Tortue')],
+  'Montrouis / St-Marc Corridor to Anse-à-Galets': ['Montrouis / Sen Mak – Ans Galèt', ...Array(3).fill('Montrouis / Saint-Marc – Anse-à-Galets')],
+};
+const SAID_AT = { ht: 0, es: 1, pt: 2, fr: 3 };
+NAMES_HT['Belladère Border'] = SAID['Belladère Border'][0]; // also inside longer names; the others only when they stand alone
+// The same places written another way in the data.
+Object.assign(NAMES_HT, { 'La Gonâve': 'Lagonav', 'St-Marc': 'Sen Mak', 'Môle-St-Nicolas': 'Mòl Sen Nikola' });
+const plain = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// A name counts only when it stands alone: "Cayes-Jacmel" is another town. (No lookbehind: older iPhones cannot read it.)
+const namesRx = (table) => new RegExp(`(^|[^\\p{L}-])(${Object.keys(table).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}-])`, 'gu');
+const SHOW_RX = namesRx(NAMES_HT);
+const FIND_HT = Object.fromEntries([...Object.entries(NAMES_HT), ['des Cayes', 'Okay'], ['La Tortue', 'Latòti']].map(([k, v]) => [plain(k), plain(v)]));
+const FIND_RX = namesRx(FIND_HT);
+// "Plaine des Gonaïves" and "Étang de Miragoâne" are French names of their own and stay whole.
+const toCreole = (s) => s.replace(SHOW_RX, (all, before, name, at) => (/(^|\s)d(e|es|u)$/i.test(s.slice(0, at)) ? all : before + NAMES_HT[name])).replace(/· Porte /g, '· Pòtay ');
+// A place name for the screen, in the current language. Not for names of organizations and buildings: those keep their own.
+export const placeName = (s) => (typeof s !== 'string' || current === 'en' ? s : Object.hasOwn(SAID, s) ? SAID[s][SAID_AT[current]] : current === 'ht' ? toCreole(s) : s);
+// The same words with the Creole names in them, for the search ('' when there are none).
+const found = new Map();
+export function creoleWords(s) {
+  if (!found.has(s)) {
+    const a = plain(s), b = Object.hasOwn(SAID, s ?? '') ? plain(SAID[s][0]) : a.replace(FIND_RX, (_, before, name) => before + FIND_HT[name]).replace(/· porte /g, '· potay ');
+    found.set(s, a === b ? '' : b.includes('podepe') ? `${b} ${b.replace(/podepe/g, 'podpe')}` : b); // people write both Pòdepè and Pòdpè
+  }
+  return found.get(s);
+}
+// The same list for names that the background map draws itself.
+export const creolePairs = () => Object.entries(NAMES_HT).flat();
 
 export function t(key, vars) {
   let s = S[current][key] ?? S.en[key] ?? key;

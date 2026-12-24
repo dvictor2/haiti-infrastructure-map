@@ -6,7 +6,7 @@
 // repeated: once for the whole place, and again, sharp, for the part around the visitor.
 // Frame: u, v, h in metres as in places3d.js. The land around comes from the same height tiles as the map's.
 import * as THREE from 'three';
-import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261224a';
+import { KIT, BUILDERS, HOLD, SUN, frame, skyLight } from './models3d.js?v=20261224b';
 
 const EYE = 1.65, REACH = 45, FAR = 16000;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
