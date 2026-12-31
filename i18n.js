@@ -901,7 +901,7 @@ const OVER = {
   'Rivière de la Grande-Anse': ['rivyè Grandans', 'el río Grande-Anse', 'o rio Grande-Anse', 'la rivière de la Grande-Anse', 'the Grande-Anse River'],
   'Grande Rivière du Nord': ['Grann Rivyè dinò', 'el río Grande Rivière du Nord', 'o rio Grande Rivière du Nord', 'la Grande Rivière du Nord', 'the Grande Rivière du Nord'],
   'Trois-Rivières': ['Twa Rivyè', 'el río Trois-Rivières', 'o rio Trois-Rivières', 'les Trois-Rivières', 'the Trois-Rivières'],
-  // The bridges of docs/water-crossings.md. The Creole names here are a first draft.
+  // The bridges of docs/water-crossings.md. The Creole names: read and approved by the user, 2026-12-31.
   'Rivière Mancelle': ['rivyè Mansèl', 'el río Mancelle', 'o rio Mancelle', 'la rivière Mancelle', 'the Mancelle River'],
   'Rivière La Voldrogue': ['rivyè Vòldwòg', 'el río Voldrogue', 'o rio Voldrogue', 'la rivière La Voldrogue', 'the Voldrogue River'],
   'Grande Rivière de Nippes': ['Grann Rivyè Nip', 'el río Grande Rivière de Nippes', 'o rio Grande Rivière de Nippes', 'la Grande Rivière de Nippes', 'the Grande Rivière de Nippes'],
@@ -918,6 +918,7 @@ const OVER = {
   'Rivière au Bas de Sainte-Anne': ['rivyè Ba Sentàn', 'el río Bas de Sainte-Anne', 'o rio Bas de Sainte-Anne', 'la rivière au Bas de Sainte-Anne', 'the Bas de Sainte-Anne River'],
   'Rivière Petit Bourg': ['rivyè Ti Bouk', 'el río Petit Bourg', 'o rio Petit Bourg', 'la rivière Petit Bourg', 'the Petit Bourg River'],
   'Ravine du Sud': ['Ravin disid', 'el río Ravine du Sud', 'o rio Ravine du Sud', 'la Ravine du Sud', 'the Ravine du Sud'],
+  'Rivière de Bainet': ['rivyè Benè', 'el río Bainet', 'o rio Bainet', 'la rivière de Bainet', 'the Bainet River'],
   'Rivière Guayamouc': ['rivyè Gwayamouk', 'el río Guayamouc', 'o rio Guayamouc', 'la rivière Guayamouc', 'the Guayamouc River'],
 };
 export const RIVERS = Object.keys(OVER);
