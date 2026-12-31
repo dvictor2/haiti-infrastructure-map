@@ -23,7 +23,7 @@ const GROUP_OF = new Map(Object.values(GROUPS).flatMap((g) => g.ids.map((id) => 
 export const routeColor = (id, sat) => (GROUP_OF.get(Number(id)) ?? GROUPS.core)[sat ? 'sat' : 'map'];
 
 export function createLines(ctx) {
-  const { t, esc, placeName, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE } = ctx;
+  const { t, esc, bridgeOver, placeName, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE } = ctx;
   const isRail = (f) => f.properties.mode === RAIL_MODE && f.geometry.type === 'LineString';
   const rail = () => ctx.plan().features.filter(isRail).sort((a, b) => a.properties.id - b.properties.id);
 
@@ -58,12 +58,12 @@ export function createLines(ctx) {
         const b = f._bbox, x = g.geometry.coordinates;
         if (x[0] < b[0] - 0.05 || x[0] > b[2] + 0.05 || x[1] < b[1] - 0.05 || x[1] > b[3] + 0.05) continue;
         const r = projectOn(f, x);
-        if (r.dist > NEAR_KM) continue;
+        if (r.dist > NEAR_KM || p.base?.some((a, i, b) => i % 2 === 0 && r.d > a && r.d < b[i + 1])) continue; // no stop inside a long low tunnel
         const name = q.name.replace(/\s*\(.*\)$/, ''), k = placeKey(name), was = by.get(k);
         if (was?.station) was.place = q.category === 'city' || !was.place ? q.id : was.place;
         else if (!was || q.category === 'city') by.set(k, { key: k, name, place: q.id, d: r.d, off: r.dist, pt: x });
       } else if (q.category === 'rivercross' && serves()) {
-        rivers.push({ river: q.id, name: t('name.river') + q.river, d: projectOn(f, g.geometry.coordinates).d, pt: g.geometry.coordinates });
+        rivers.push({ river: q.id, name: bridgeOver(q.river), d: projectOn(f, g.geometry.coordinates).d, pt: g.geometry.coordinates });
       }
     }
     let stops = [...by.values()].sort((a, b) => a.d - b.d);
@@ -150,11 +150,13 @@ export function createLines(ctx) {
   }
 
   // ---------- Stop by stop ----------
-  function stopSub(s, i, n) {
+  // From here on (km) a town is not "on the line": the card says how far away the line passes.
+  const FAR = 0.9;
+  function stopSub(s, i) {
     if (s.border) return t('stops.border');
     if (s.station) return t('stops.station');
     if (s.bare) return t(i ? 'stops.end' : 'stops.start');
-    return s.off > 1.5 ? t('stops.townOff', { km: fmtKm(s.off) }) : t('stops.town');
+    return s.off > FAR ? t('stops.townOff', { km: fmtKm(s.off) }) : t('stops.town');
   }
   function diagram(f) {
     const L = line(f), n = L.stops.length, per = f.properties.km / L.total / ENG.rail.train;
@@ -166,7 +168,7 @@ export function createLines(ctx) {
       return `<li class="stop ${s.station ? 'station' : 'town'} ${i === 0 || i === n - 1 ? 'end' : ''}" data-i="${i}" ${next ? `style="--gap:${Math.round(Math.min(118, 58 + gap * 1.3))}px"` : ''}>
         <span class="s-min">${i ? fmtMin(min) : '0 min'}</span>
         <span class="s-rail"><i class="s-dot"></i></span>
-        <div class="s-body"><button class="s-name" data-stop="${i}"><b>${esc(s.name)}</b><small>${esc(stopSub(s, i, n))}</small></button>
+        <div class="s-body"><button class="s-name" data-stop="${i}"><b>${esc(s.name)}</b><small>${esc(stopSub(s, i))}</small></button>
           ${linksAt(s.key, L.id).length ? `<span class="s-links">${linksAt(s.key, L.id).map((id) => `<button class="no" style="--r:${routeColor(id)}" data-line="${id}" aria-label="${esc(t('route.n', { n: id }))}">${id}</button>`).join('')}</span>` : ''}
           <span class="s-open" hidden></span>
           ${marks.map((m) => `<button class="s-mark" ${m.bridge3d ? 'data-bridge3d' : `data-river="${m.river}"`}>${esc(m.name)}${m.bridge3d ? ` · <u>${t('route.bridge3d')}</u>` : ''}</button>`).join('')}

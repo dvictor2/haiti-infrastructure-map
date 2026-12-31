@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { t } from './i18n.js?v=20261224b';
+import { t } from './i18n.js?v=20261231a';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const MIN_ZOOM = 14;
@@ -136,17 +136,10 @@ function earthTexture() {
 // ---------------------------------------------------------------------------
 // The bridge mesh
 // ---------------------------------------------------------------------------
-function bridgeMesh(meta, buf, img) {
-  const n = meta.verts, geo = new THREE.BufferGeometry();
-  const light8 = new Uint8Array(buf, n * 20, n * 4), light = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) light[i * 3 + k] = (light8[i * 4 + k] / 255) ** 2 * 1.6;
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, 0, n * 3), 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf, n * 12, n * 2), 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(light, 3));
-  geo.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, n * 24, meta.indices), 1));
-  geo.computeBoundingSphere();
+// The surfaces of the bridge, by the names of its parts (also for the places of the other routes, way3d.js).
+function looks(img) {
   const plain = concreteTexture(img, false);
-  const look = {
+  return {
     concrete: { map: concreteTexture(img, true), color: 0xffffff },
     barrier: { map: plain, color: 0xffffff },
     pier: { map: plain, color: 0xf6f3ec },
@@ -158,6 +151,17 @@ function bridgeMesh(meta, buf, img) {
     rail: { color: 0x7a6a5e },
     dark: { color: 0x05070a, vertexColors: false },
   };
+}
+function bridgeMesh(meta, buf, img) {
+  const n = meta.verts, geo = new THREE.BufferGeometry();
+  const light8 = new Uint8Array(buf, n * 20, n * 4), light = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) light[i * 3 + k] = (light8[i * 4 + k] / 255) ** 2 * 1.6;
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, 0, n * 3), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf, n * 12, n * 2), 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(light, 3));
+  geo.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, n * 24, meta.indices), 1));
+  geo.computeBoundingSphere();
+  const look = looks(img);
   const mats = meta.groups.map((g, i) => {
     geo.addGroup(g.start, g.count, i);
     return new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, ...look[g.mat] });
@@ -524,3 +528,5 @@ export function addCapCorridor3D(map, { route41, markerId = -1, phone = false, r
     loadTrain, startRide, stopRide, telemetryAtCenter, telemetryAtKm,
   };
 }
+// The same pieces for the places of the other routes (way3d.js).
+export { vehicle, softShadow, looks };

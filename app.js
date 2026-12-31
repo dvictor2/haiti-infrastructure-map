@@ -1,10 +1,11 @@
 /* Haiti Connected — interactive map
  * Plain ES module, no build step. MapLibre GL is loaded as a global from unpkg in index.html.
  */
-import { t, placeName, creoleWords, creolePairs, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261224b';
-import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261224b';
-import { DEM_URL, demRequest, addDemRepair, repairPixels } from './heights.js?v=20261224b';
-import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261224b';
+import { t, placeName, bridgeOver, RIVERS, creoleWords, creolePairs, setLang, getLang, pickInitialLang, LANGS, locale } from './i18n.js?v=20261231a';
+import { createLines, GROUPS as ROUTE_GROUPS, routeColor } from './lines.js?v=20261231a';
+import { DEM_URL, demRequest, addDemRepair, repairPixels } from './heights.js?v=20261231a';
+import { wayTrack } from './lineway.js?v=20261231a';
+import { PLANNED, picOf, picOfKind, lookOnly, pic, picFile, cover, band, watchPics } from './pics.js?v=20261231a';
 
 const maplibregl = window.maplibregl;
 const CAP3D_ACTIVE = { viaduct: true, along: true, above: true };
@@ -45,12 +46,18 @@ const MODE_KEY = {
   'Urban arterial / BRT': 'mode.urban', 'Regional road': 'mode.feeder', 'Rail + bus transfer station': 'mode.station',
   'Ferry terminal': 'mode.terminal', 'River bridge': 'mode.river', 'Toll station': 'mode.toll',
 };
+// Routes with a ride by car, and the title of the ride.
+const ROAD_RIDES = { 30: 'road.title', 31: 'road.title31' };
+// Routes whose ride has more than one way to go, the first one first, with a switch inside, the trip bar, and one button on the page.
+// On all others the map still flies along the line. 'above' (on the real map) joins later: add it to the list and to RIDE_WAYS.
+const RIDE_BOTH = { 31: ['train', 'car'] };
+const RIDE_WAYS = { train: { word: 'road.byTrain', seat: 'tun.cab', behind: 'tun.out', in: 'ride.in', speed: 'train' }, car: { word: 'road.byCar', seat: 'road.seat', behind: 'road.behind', in: 'ride.inCar', speed: 'car' } };
 const tunnelName = (s) => s.replace(/\s*base tunnels?$/i, '');
 const modeText = (p) => (p.mode ? t(MODE_KEY[p.mode] ?? p.mode) : null);
 // Derived points get their names built in the current language.
 function officialName(p) {
   if (p.category === 'terminal') return t('name.terminal') + p.place;
-  if (p.category === 'rivercross') return t('name.river') + p.river;
+  if (p.category === 'rivercross') return bridgeOver(p.river);
   return p.name;
 }
 const displayName = (p) => placeName(officialName(p));
@@ -82,6 +89,8 @@ const FREE_PHOTO = new URLSearchParams(location.search).get('photo') === 'free';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// A lake is as big as its water, not as long as its shore.
+const sizeText = (p) => (p.category === 'water' && p.km2 ? `${p.km2.toLocaleString(locale())} km²` : p.km ? fmtKm(p.km) : '');
 const fmtKm = (km) => (km == null ? '—' : km < 10 ? `${km.toLocaleString(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km` : `${Math.round(km).toLocaleString(locale())} km`);
 const fmtN = (n) => n.toLocaleString(locale());
 const fmtM = (m) => `${Math.round(m).toLocaleString(locale())} m`;
@@ -277,6 +286,9 @@ const style = {
 // Read before the map is created: MapLibre writes its own `v=` into the hash on start-up.
 // A saved whole-globe view counts as no view, so the opening frames Haiti again.
 const hadView = Number(location.hash.match(/(?:^#|&)v=([\d.]+)/)?.[1] ?? 0) >= 3;
+// The street "How it reaches and leaves your home" (street-page.js): fetched when opened, or right away for a link to it.
+const streetFile = () => import('./street-page.js?v=20261231a');
+if (/(?:^#|&)street=/.test(location.hash)) streetFile().catch(() => {});
 // The street map: drawn here from the same OpenStreetMap vector tiles the labels come from (OpenFreeMap, no key),
 // so it stays sharp at every zoom. Every layer id starts with "st-" and all are hidden while the photo is shown
 // (see setBase). The relief shading sits between the land and the roads.
@@ -397,7 +409,7 @@ const widthAt = (z) => {
 const lineWidth = ['interpolate', ['linear'], ['zoom'], 6, widthAt(6), 12, widthAt(12), 16, ['*', 1.6, widthAt(12)]];
 const widthPlus = (n6, n12 = n6) => ['interpolate', ['linear'], ['zoom'], 6, ['+', n6, widthAt(6)], 12, ['+', n12, widthAt(12)], 16, ['+', n12, ['*', 1.6, widthAt(12)]]];
 const casingWidth = widthPlus(2, 3);
-const infraLabel = () => ['match', ['get', 'category'], 'terminal', ['concat', t('name.terminal'), ['get', 'place']], 'rivercross', ['concat', t('name.river'), ['get', 'river']], ['get', 'name']];
+const infraLabel = () => ['match', ['get', 'category'], 'terminal', ['concat', t('name.terminal'), ['get', 'place']], 'rivercross', ['match', ['get', 'river'], ...RIVERS.flatMap((r) => [r, bridgeOver(r)]), ['get', 'name']], ['get', 'name']];
 // The names of the plan's labels in the current language: a list of the ones that change, since the data keeps the official names.
 const nameExpr = (prop, feats, more = []) => {
   const list = new Map(more), raw = ['coalesce', ['get', prop], ''];
@@ -442,7 +454,7 @@ const DATA_LAYERS = [
   // On the whole-country view five routes meet at the capital and would crowd its name out, so it always shows, over the bay.
   { id: 'labels-capital', filter: ['==', ['get', 'id'], CAPITAL], type: 'symbol', maxzoom: 9, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 6, 11.5, 9, 14], 'text-anchor': 'bottom-right', 'text-offset': [-0.35, -0.3], 'text-max-width': 20, 'text-allow-overlap': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#05070a', 'text-halo-width': 1.6 } },
 ];
-const INTERACTIVE = ['route-badges', 'route-badges-near', 'icons-plan-major', 'icons-plan-minor', 'icons-dev-main', 'icons-dev-minor', 'haz-quakes', 'dev-points-main', 'dev-points-minor', 'points-infra', 'points-national', 'points-local', 'dev-lines-solid', 'dev-lines-dashed', 'lines-dashed', 'lines-national', 'lines-local', 'water-fill', 'site-fill', 'dev-fill', 'haz-storms'];
+const INTERACTIVE = ['route-badges', 'route-badges-near', 'icons-plan-major', 'icons-plan-minor', 'icons-dev-main', 'icons-dev-minor', 'haz-quakes', 'dev-points-main', 'dev-points-minor', 'points-infra', 'points-national', 'points-local', 'dev-lines-solid', 'dev-lines-dashed', 'lines-dashed', 'lines-national', 'lines-local', 'rivers-osm', 'water-fill', 'site-fill', 'dev-fill', 'haz-storms'];
 
 function catFilter() {
   const hidden = [...state.hidden];
@@ -542,7 +554,7 @@ function themeMap() {
 // ---------------------------------------------------------------------------
 // Our own data files carry the release version too, so a phone never mixes new code with old data. Outside addresses
 // (the earthquake list) must go out exactly as written: an extra ?v= there is refused.
-const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261224b`).then((r) => r.json());
+const getJSON = (u) => fetch(/^https?:/.test(u) ? u : `${u}?v=20261231a`).then((r) => r.json());
 const dataReady = Promise.all([getJSON('data/plan.geojson'), getJSON('data/departments.geojson'), getJSON('data/dev.geojson'), getJSON('data/pop.json'), getJSON('data/stats.json'), getJSON('data/rivers.geojson'), getJSON('data/airports.geojson').catch(() => ({ features: [] }))]);
 let rivers;
 
@@ -555,6 +567,9 @@ map.on('load', async () => {
     f._bbox = bboxOf(flatCoords(f.geometry));
     devById.set(f.properties.id, f);
   }
+  // The rivers beside the numbered ones (tools/build-rivers.mjs) join the plan's water: same cards, search and layer switch. Their own
+  // tier keeps them out of the plan's line layers; they are drawn thinner (rivers-osm).
+  plan.features.push(...rivers.features.map((f) => ({ ...f, properties: { ...f.properties, subtitle: f.properties.place, original: '', category: 'water', tier: 'river', kind: 'route', sort: 11, mode: null }, geometry: f.geometry.coordinates.length > 1 ? f.geometry : { type: 'LineString', coordinates: f.geometry.coordinates[0] } })));
   byId = new Map();
   for (const f of plan.features) {
     const coords = flatCoords(f.geometry);
@@ -577,8 +592,7 @@ map.on('load', async () => {
   map.addLayer({ id: 'dept-soft', type: 'fill', source: 'depts', maxzoom: 10.5, paint: { 'fill-color': ['match', ['get', 'name'], ...Object.entries(DEPT_TINT).flat(), '#ffffff'], 'fill-antialias': false, 'fill-opacity': 0 } }, under);
   map.addLayer({ id: 'dept-mask', type: 'fill', source: 'dept-mask', paint: { 'fill-color': '#000000', 'fill-opacity': 0.5 } });
   map.addLayer({ id: 'dept-tint', type: 'fill', source: 'depts', filter: ['==', ['get', 'name'], ''], paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.06 } });
-  map.addSource('rivers', { type: 'geojson', data: rivers });
-  map.addLayer({ id: 'rivers-osm', type: 'line', source: 'rivers', minzoom: 6.5, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#22D3EE', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 12, 2] } });
+  map.addLayer({ id: 'rivers-osm', type: 'line', source: 'plan', filter: tierIs('river'), minzoom: 6.5, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#22D3EE', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 12, 2] } });
   map.addLayer({ id: 'dept-line', type: 'line', source: 'depts', paint: { 'line-color': '#ffffff', 'line-opacity': 0.32, 'line-width': 1, 'line-dasharray': [3, 2] } });
   map.addLayer({ id: 'dept-focus', type: 'line', source: 'depts', filter: ['==', ['get', 'name'], ''], paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-opacity': 0.9 } });
 
@@ -605,11 +619,11 @@ map.on('load', async () => {
   }
   addIconLayers();
   addModels();
-  lines = createLines({ t, esc, placeName, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE, displayName, plan: () => plan, places: tripPlaces, today: () => today, numbers: () => numbers });
+  lines = createLines({ t, esc, bridgeOver, placeName, norm, haversine, projectOn, placeKey, fmtKm, fmtM, fmtMin, ENG, RAIL_MODE, displayName, plan: () => plan, places: tripPlaces, today: () => today, numbers: () => numbers });
   addRouteBadges();
 
   map.addLayer({ id: 'dev-labels', type: 'symbol', source: 'dev', minzoom: 9.2, filter: ['all', ['in', ['get', 'status'], ['literal', ['proposed', 'potential']]], isPoint], layout: { 'text-field': devLabelExpr(), 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-max-width': 10, 'text-optional': true }, paint: { 'text-color': devColor, 'text-halo-color': '#05070a', 'text-halo-width': 1.5 } }, 'labels-local');
-  map.addLayer({ id: 'rivers-labels', type: 'symbol', source: 'rivers', minzoom: 9.5, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Italic'], 'text-size': 10.5, 'symbol-spacing': 500 }, paint: { 'text-color': '#A5F3FC', 'text-halo-color': '#05070a', 'text-halo-width': 1.3 } }, 'labels-local');
+  map.addLayer({ id: 'rivers-labels', type: 'symbol', source: 'plan', filter: tierIs('river'), minzoom: 9.5, layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Italic'], 'text-size': 10.5, 'symbol-spacing': 500 }, paint: { 'text-color': '#A5F3FC', 'text-halo-color': '#05070a', 'text-halo-width': 1.3 } }, 'labels-local');
   if (state.terrain) map.setTerrain({ source: 'dem', exaggeration: reliefAt(map.getZoom()) });
   map.on('zoom', applyRelief);
   const turned = () => document.body.classList.toggle('turned', Math.abs(map.getBearing()) > 1);
@@ -645,10 +659,12 @@ map.on('load', async () => {
 
   // What to open: a page kept by a reload, else the page and item in a shared link (#p=routes, #f=ID), else the opening.
   const st = history.state?.app ? history.state : { app: true, d: 0, page: pageInHash(), sel: idInHash(), ov: null };
-  history.replaceState({ ...st, ov: null }, '', address(st.page, idInHash())); // a page name that does not exist goes
+  const inStreet = isStreet(st.ov) ? st.ov : null, asked = inStreet ? null : streetInHash(); // the street stays open over a reload
+  history.replaceState({ ...st, ov: inStreet }, '', address(st.page, idInHash(), inStreet)); // a page name that does not exist goes
   if (st.sel != null && !hadView) map.jumpTo({ center: [-72.9, 19], zoom: PHONE.matches ? 6.2 : 7 });
-  show({ ...st, ov: null }, { move: !hadView });
+  show({ ...st, ov: inStreet }, { move: !hadView });
   if (!hadView && st.sel == null && !st.page) homeView(0);
+  if (asked) go({ page: st.page, sel: st.sel, ov: asked }, { move: false }); // a step of its own, so closing it leaves the map
 });
 
 // ---------------------------------------------------------------------------
@@ -758,7 +774,7 @@ map.addControl(new ButtonsControl(), 'top-right');
     if (b && b.dataset.lang !== getLang()) changeLang(b.dataset.lang);
     if (b || !$('#lang').contains(e.target)) close();
   });
-  $('#lang').addEventListener('keydown', (e) => e.key === 'Escape' && (close(), btn.focus()));
+  $('#lang').addEventListener('keydown', (e) => e.key === 'Escape' && !menu.hidden && (e.stopPropagation(), close(), btn.focus())); // only the menu, not what is open under it
 }
 // Compass only (tap to face north / flatten the tilt): pinch, the mouse wheel and the zoom button cover zooming.
 map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), 'top-right');
@@ -859,7 +875,7 @@ function pickAt(point) {
   // The moving 3D objects are redrawn many times a second; a lookup that lands mid-redraw can throw.
   // Layer by layer: if one lookup hiccups (seen with MapLibre symbol layers), the others still answer.
   const box = [[point.x - r, point.y - r], [point.x + r, point.y + r]];
-  const hits = INTERACTIVE.filter((id) => map.getLayer(id)).flatMap((id) => {
+  const hits = INTERACTIVE.filter((id) => map.getLayer(id) && (id !== 'rivers-osm' || map.getZoom() >= 9)).flatMap((id) => { // thin rivers answer only up close: on the whole country they lie under every tap
     try {
       return map.queryRenderedFeatures(box, { layers: [id] });
     } catch {
@@ -897,7 +913,7 @@ function wireMap() {
       tip.hidden = false;
     } else if (id) {
       const p = byId.get(id).properties;
-      tip.innerHTML = `${esc(displayName(p))}<small>${[p.km ? fmtKm(p.km) : null, modeText(p) ?? catOne(p.category)].filter(Boolean).map(esc).join(' · ')}</small>`;
+      tip.innerHTML = `${esc(displayName(p))}<small>${[sizeText(p) || null, modeText(p) ?? catOne(p.category)].filter(Boolean).map(esc).join(' · ')}</small>`;
       tip.style.left = `${e.point.x}px`;
       tip.style.top = `${e.point.y}px`;
       tip.hidden = false;
@@ -960,9 +976,11 @@ function hashWith(key, val) {
   if (val != null) params.push(`${key}=${val}`);
   return `${location.pathname}${location.search}#${params.join('&')}`;
 }
-// The address of a step: the page (p=routes, p=dept:Nord) and the open item (f=41), so a shared link opens both.
-function address(page, f) {
-  const rest = hashWith('f', f).split('#')[1].split('&').filter((x) => x && !x.startsWith('p='));
+// The address of a step: the page (p=routes, p=dept:Nord), the open item (f=41) and the street (street=water, street=all),
+// so a shared link opens them.
+function address(page, f, ov = null) {
+  const rest = hashWith('f', f).split('#')[1].split('&').filter((x) => x && !/^(p|street)=/.test(x));
+  if (isStreet(ov)) rest.push(`street=${ov.split(':')[1] ?? 'all'}`);
   if (page) rest.unshift(`p=${encodeURIComponent(page).replaceAll('%3A', ':').replaceAll('%40', '@')}`);
   return `${location.pathname}${location.search}#${rest.join('&')}`;
 }
@@ -973,9 +991,13 @@ function pageInHash() {
   const ok = type === 'dept' ? depts.features.some((f) => f.properties.name === key) : type === 'coll' ? !!key && collSet(key).length > 0 : i < 0 && Object.hasOwn(PAGES, name);
   return ok ? name : null;
 }
+function streetInHash() {
+  const s = new URLSearchParams(location.hash.slice(1)).get('street');
+  return s === 'all' ? 'street' : STREET.includes(s) ? `street:${s}` : null;
+}
 function idInHash() {
   const raw = new URLSearchParams(location.hash.slice(1)).get('f');
-  const id = raw && /^d\d+$/.test(raw) ? raw : Number(raw);
+  const id = raw && itemId(raw);
   return byId.has(id) || devById.has(id) ? id : null;
 }
 
@@ -1039,8 +1061,12 @@ function go(next, { move = true, replace = false } = {}) {
   if (cur.ov && !to.ov) replace = true; // chosen from search or layers: it takes their place
   else views[cur.d] = { cam: saveView(), scroll: $('#panelBody').scrollTop };
   to.d = replace ? cur.d : cur.d + 1;
+  if (isStreet(to.ov)) {
+    to.in = isStreet(cur.ov) ? (cur.in ?? 1) + (replace ? 0 : 1) : 1; // how many steps back the map is
+    to.list = !replace && cur.ov === 'street'; // chosen from the list, which is one step back
+  }
   const f = to.sel != null && !hazById.has(to.sel) ? to.sel : null;
-  history[replace ? 'replaceState' : 'pushState'](to, '', address(to.page, f));
+  history[replace ? 'replaceState' : 'pushState'](to, '', address(to.page, f, to.ov));
   show(to, { move });
 }
 function back() {
@@ -1064,18 +1090,20 @@ const goDept = (name) => openPage(`dept:${name}`);
 
 window.addEventListener('popstate', () => {
   // A link typed or pasted into this tab has no entry of ours yet.
-  const typed = !history.state?.app, aimed = typed && /(?:^#|&)v=\d/.test(location.hash);
+  leaving = false;
+  const typed = !history.state?.app, aimed = typed && /(?:^#|&)v=\d/.test(location.hash), asked = typed ? streetInHash() : null;
   if (typed) {
-    history.replaceState({ app: true, d: 0, page: pageInHash(), sel: idInHash(), ov: null }, '', location.href);
+    history.replaceState({ app: true, d: 0, page: pageInHash(), sel: idInHash(), ov: null }, '', asked ? address(pageInHash(), idInHash()) : location.href);
     views.length = 0; // a fresh start: no camera of an earlier step to go back to
   }
   const st = here();
-  const linked = st.d === 0 && !views[0] && !aimed;
+  const linked = st.d === 0 && !views[0] && !aimed && !street && !asked; // under the street the map stays where it was
   // The old address carries an old camera; keep the current one so the map glides back instead of jumping.
   const c = map.getCenter();
   if (!aimed) setHashParam('v', [map.getZoom().toFixed(2), c.lat.toFixed(5), c.lng.toFixed(5), map.getBearing().toFixed(1), map.getPitch().toFixed(0)].join('/'));
   const same = st.page === state.page && st.sel === state.selected;
   show(st, { move: linked });
+  if (asked) return go({ page: st.page, sel: st.sel, ov: asked }, { move: false });
   const v = views[st.d];
   if (!v || same) return;
   setTimeout(() => {
@@ -1087,6 +1115,7 @@ window.addEventListener('popstate', () => {
 function show(st, { move = true } = {}) {
   stopFly();
   if (!$('#cap3dBar').hidden) closeCap3d();
+  if (wayAt) closeWay();
   orbit3D.stop?.();
   returnPhoto();
   const pageChanged = st.page !== state.page;
@@ -1182,7 +1211,7 @@ function connections(f) {
   const pad = 0.05;
   const [x0, y0, x1, y1] = f._bbox;
   for (const o of plan.features) {
-    if (o === f || o.geometry.type !== 'LineString' || o.properties.category === 'border') continue;
+    if (o === f || o.geometry.type !== 'LineString' || o.properties.category === 'border' || o.properties.tier === 'river') continue;
     const b = o._bbox;
     if (b[2] < x0 - pad || b[0] > x1 + pad || b[3] < y0 - pad || b[1] > y1 + pad) continue;
     const oc = o.geometry.coordinates;
@@ -1198,7 +1227,10 @@ function connections(f) {
   return out.slice(0, 12);
 }
 
-const itemId = (v) => (/^d\d+$/.test(v) ? v : Number(v));
+// Numbers that are no longer on the map open what stands there now: 355 (the ring of Port-au-Prince never meets the Grise) the bridge
+// beside it, and the second drawing of a river the one that stayed.
+const OLD_ID = { 355: 354, 357: 69, 387: 5, 388: 396, r1: 67, r4: 20, r8: 8, r20: 64, r21: 65, r23: 69, r25: 68, r36: 'r5', r37: 8 };
+const itemId = (v) => OLD_ID[v] ?? (/^[dr]\d+$/.test(v) ? v : Number(v));
 
 function itemHTML(f, right) {
   if (devById.has(f.properties.id)) return devItemHTML(f);
@@ -1209,7 +1241,7 @@ function itemHTML(f, right) {
   return `<li><button class="item" data-id="${p.id}" style="--c:${colorOf(p)}">
       ${rail ? lines.no(p.id) : `<span class="ico-c">${ico(CAT_ICON[p.category])}</span>`}
       <span class="t"><b>${esc(n.text)}</b><small>${esc(sub)}</small></span>
-      <span class="k">${right ?? (p.km ? fmtKm(p.km) : '')}${right == null && f.geometry.type === 'LineString' && engKind(p) ? `<small>≈ ${fmtMoney(routeMid(f))}</small>` : ''}</span></button></li>`;
+      <span class="k">${right ?? sizeText(p)}${right == null && f.geometry.type === 'LineString' && engKind(p) ? `<small>≈ ${fmtMoney(routeMid(f))}</small>` : ''}</span></button></li>`;
 }
 
 // ---------- Pictures (pics.js): each one is a way into the 3D ----------
@@ -1240,7 +1272,7 @@ function routeBand(f) {
   const p = f.properties, sec = numbers?.routes[p.id] ?? {}, list = tunnelList().find((g) => g.f === f)?.list ?? [];
   const stop = lines.line(f).stops.find((s) => s.station != null && byId.has(s.station));
   return band(t('pic.route'), [
-    { key: 'train', attrs: `data-ride="${p.id}"`, name: t('route.ride'), sub: `${fmtMin(lines.times(f).train)} · ${fmtKm(p.km)}` },
+    { key: 'train', attrs: `data-ride="${p.id}"`, name: t(RIDE_BOTH[p.id] ? 'road.open' : 'route.ride'), sub: `${fmtMin(lines.times(f).train)} · ${fmtKm(p.km)}` },
     tunWin(list),
     p.id === 41 ? { key: 'bridge', attrs: 'data-pic="bridge"', name: t('exp.bridge'), sub: '940 m' }
       : sec.viaduct >= 0.5 && { key: 'bridge', attrs: 'data-pic="bridge"', name: `${t('eng.viaduct')} · ${fmtKm(sec.viaduct)}`, sub: t('pic.example', { n: 41 }) },
@@ -1262,6 +1294,7 @@ const headTop = (name) => `<div class="head-top">${backBtn()}<span class="grow">
 const gmapsLink = (f) => {
   const g = f.geometry, b = f._bbox;
   if (g.type === 'Point') return `https://www.google.com/maps/search/?api=1&query=${g.coordinates[1]},${g.coordinates[0]}`;
+  if (f.properties.category === 'water' && g.type === 'LineString') { const m = g.coordinates[g.coordinates.length >> 1]; return `https://www.google.com/maps/search/?api=1&query=${m[1]},${m[0]}`; } // a river has no driving directions
   if (g.type === 'LineString') return `https://www.google.com/maps/dir/?api=1&origin=${g.coordinates[0][1]},${g.coordinates[0][0]}&destination=${g.coordinates.at(-1)[1]},${g.coordinates.at(-1)[0]}`;
   return `https://www.google.com/maps/search/?api=1&query=${(b[1] + b[3]) / 2},${(b[0] + b[2]) / 2}`;
 };
@@ -1269,7 +1302,7 @@ const gmapsLink = (f) => {
 function renderDetail(f) {
   const p = f.properties;
   const g = f.geometry;
-  const isLineF = g.type === 'LineString';
+  const isLineF = g.type === 'LineString', isWater = p.category === 'water';
   const rail = lines.isRail(f);
   const token = ++selectToken;
   // On a route's page everything drawn of the route is in its colour (--r); buttons stay red.
@@ -1278,10 +1311,11 @@ function renderDetail(f) {
   // Each fact may do something when tapped: explain itself (info), open something (nav) or copy.
   const facts = [];
   if (g.type === 'Point') facts.push([`${g.coordinates[1].toFixed(4)}, ${g.coordinates[0].toFixed(4)}`, t('fact.latlon'), 'copy', 'pin']);
-  if (p.km) facts.push([fmtKm(p.km), t(g.type === 'Polygon' ? 'fact.perimeter' : 'fact.length'), null, 'ruler']);
+  if (p.km2) facts.push([`${p.km2.toLocaleString(locale())} km²`, t('fact.area'), null, 'mapf']);
+  if (p.km) facts.push([fmtKm(p.km), t(/Polygon/.test(g.type) ? 'fact.perimeter' : 'fact.length'), null, 'ruler']);
   if (p.mode) facts.push([modeText(p), t('fact.mode'), engKind(p) ? 'mode' : null, CAT_ICON[p.category] ?? 'road']);
   facts.push([p.dept ?? t('fact.crossBorder'), t('fact.dept'), p.dept ? 'dept' : null, 'mapf']);
-  const badges = [`<button class="badge tap info" data-act="tier">${t(p.tier === 'local' ? 'badge.local' : 'badge.national')}</button>`];
+  const badges = isWater ? [] : [`<button class="badge tap info" data-act="tier">${t(p.tier === 'local' ? 'badge.local' : 'badge.national')}</button>`];
   if (p.tunnel) badges.push(`<button class="badge tap info" data-act="tunnel">${t('badge.tunnel')} · ${esc(tunnelName(p.tunnel))}</button>`);
   if (rail) badges.push(`<button class="badge tap info" data-act="rail">${t('badge.rail')}</button>`);
   if (p.about) badges.push(`<span class="badge proposed">${t(`about.${p.about}.badge`)}</span>`);
@@ -1291,11 +1325,12 @@ function renderDetail(f) {
   const el = $('#detail');
   const actions = `<div class="actions">
       ${['city', 'town'].includes(p.category) ? `<button class="btn primary" id="btnTrip">${ICONS.route} ${t('btn.tripFrom')}</button>` : ''}
-      ${isLineF && p.km > 2 ? `<button class="btn primary" id="btnFly">${ICONS.play} ${t(rail ? 'route.ride' : 'btn.fly')}</button>` : ''}
+      ${isLineF && p.km > 2 ? `<button class="btn primary" id="btnFly">${ICONS.play} ${t(RIDE_BOTH[p.id] && rail ? 'road.open' : rail ? 'route.ride' : 'btn.fly')}</button>` : ''}
+      ${rail && ROAD_RIDES[p.id] && !RIDE_BOTH[p.id] ? `<button class="btn primary" id="btnRoad">${ico('road')} ${t('road.go')}</button>` : ''}
       ${isLineF && ROAD_CATS.includes(p.category) && routeEnds(f) ? `<button class="btn" id="btnTripRoute">${ICONS.route} ${t('btn.trip')}</button>` : ''}
       ${hasView(p) ? `<button class="btn" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
       <button class="btn" id="btnZoom">${ICONS.zoom} ${t(rail ? 'route.whole' : 'btn.zoom')}</button>
-      <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t(isLineF ? 'btn.today' : 'btn.gmaps')}</a>
+      <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t(isLineF && !isWater ? 'btn.today' : 'btn.gmaps')}</a>
     </div>`;
   const about = `<div class="badges">${badges.join('')}</div>
     ${p.about ? `<p class="note">${t(`about.${p.about}`)}</p>` : ''}
@@ -1311,14 +1346,14 @@ function renderDetail(f) {
       ${p.id === 41 ? `<div class="cap3d-card"><b>${t('route.bridge3d')}</b><div class="actions">
         <button class="btn primary" data-cap3d="ride">${ico('train')} ${t('cap3d.ride')}</button>
         <button class="btn" data-cap3d="viaduct">${ico('bridge')} ${t('cap3d.bridge')}</button></div></div>` : ''}
-      ${p.id === 30 ? `<div class="cap3d-card"><b>${t('road.title')}</b><div class="actions">
-        <button class="btn primary" id="btnRoad">${ico('road')} ${t('road.go')}</button></div></div>` : ''}
+      ${LINE_PLACES[p.id] ? `<div class="cap3d-card"><b>${t('exp.title')}</b><p class="note">${t('pic.note')}</p><div class="actions">
+        <button class="btn primary" data-way="${p.id}">${ico('train')} ${t('btn.view3d')}</button></div></div>` : ''}
       ${whyHTML(f)}
       ${lines.diagram(f)}
       ${profileBox}
       <section class="block" id="aboutRoute"><h3>${t('route.about')}</h3>${about}</section>
       ${more}`
-    : `${isLineF
+    : `${/LineString/.test(g.type)
       ? `<header class="sign plain" style="--sign:${CATS[p.category].color}">${headTop(name)}<h2>${esc(displayName(p))}</h2><p class="sign-sub">${ico(CAT_ICON[p.category])}${esc([catOne(p.category), displaySub(p)].filter(Boolean).join(' · '))}</p></header>`
       : `${headOf(picOf(p), name)}<h2>${esc(displayName(p))}</h2><p class="sub">${ico(CAT_ICON[p.category])}${esc([catOne(p.category), displaySub(p)].filter(Boolean).join(' · '))}</p></header>`}
       ${actions}
@@ -1336,6 +1371,7 @@ function renderDetail(f) {
     openPage('trip');
   });
   el.querySelector('#btn3dView')?.addEventListener('click', () => orbit3D(f));
+  el.querySelectorAll('[data-way]').forEach((b) => (b.onclick = () => openWay(+b.dataset.way, 0)));
   el.querySelectorAll('[data-cap3d]').forEach((b) => (b.onclick = () => openCap3d(b.dataset.cap3d)));
   el.querySelector('#btnTrip')?.addEventListener('click', () => {
     state.trip.from = canonicalPlace(p.id);
@@ -1465,7 +1501,13 @@ async function renderProfile(f, token) {
   }
   const color = colorOf(f.properties);
   const elev = s.map((v) => Math.max(0, v.e));
-  const sm = elev.map((_, i) => (elev[Math.max(0, i - 1)] + elev[i] + elev[Math.min(elev.length - 1, i + 1)]) / 3);
+  // A route with one long low tunnel (numbers.base): the line shows how high the track lies, and in grey behind it the mountain it goes under.
+  // The same for a route through a low valley (numbers.valley), only without a tunnel.
+  if (f.properties.base || f.properties.valley) await numbersReady;
+  if (token !== selectToken || !box.isConnected) return;
+  const valley = numbers?.valley?.[f.properties.id], base = numbers?.base?.[f.properties.id] ?? valley;
+  const railAt = (d) => { const i = Math.min(base.rail.length - 2, Math.floor(d / 0.2)); return base.rail[i] + (base.rail[i + 1] - base.rail[i]) * Math.min(1, (d - i * 0.2) / 0.2); };
+  const sm = base ? s.map((v) => railAt(v.d)) : elev.map((_, i) => (elev[Math.max(0, i - 1)] + elev[i] + elev[Math.min(elev.length - 1, i + 1)]) / 3);
   const maxE = Math.max(...sm);
   const minE = Math.min(...sm);
   let climb = 0, descent = 0, grade = 0;
@@ -1482,17 +1524,18 @@ async function renderProfile(f, token) {
   const water = s.filter((v) => v.e <= 0).length / s.length > 0.08;
   const W = 320, H = 96, top = 8, bottom = 18;
   const total = s.at(-1).d;
-  const yMax = Math.max(50, maxE * 1.1);
+  const yMax = Math.max(50, (base ? Math.max(...elev) : maxE) * 1.1);
   const X = (d) => (d / total) * W;
   const Y = (e) => top + (1 - e / yMax) * (H - top - bottom);
   const line = sm.map((e, i) => `${i ? 'L' : 'M'}${X(s[i].d).toFixed(1)},${Y(e).toFixed(1)}`).join('');
   const peakI = sm.indexOf(maxE);
+  const hill = base ? `<path d="${elev.map((e, i) => `${i ? 'L' : 'M'}${X(s[i].d).toFixed(1)},${Y(e).toFixed(1)}`).join('')}L${W},${Y(0)}L0,${Y(0)}Z" fill="#CDD3DA"/>` : '';
   box.innerHTML = `
     <div class="block-head"><h3>${t('prof.title')}</h3><span>${esc(fmtKm(total))}${water ? ` · ${t('prof.water')}` : ''}</span></div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" id="profSvg" role="img" aria-label="${t('prof.title')}, ${t('prof.highest')} ${fmtM(maxE)}">
       <defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity=".04"/></linearGradient></defs>
       <line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#D9DEE3" stroke-width="1"/>
-      <path d="${line}L${W},${Y(0)}L0,${Y(0)}Z" fill="url(#pg)"/>
+      ${hill}<path d="${line}L${W},${Y(0)}L0,${Y(0)}Z" fill="url(#pg)"/>
       <path d="${line}" fill="none" stroke="${color}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
       <circle cx="${X(s[peakI].d)}" cy="${Y(maxE)}" r="2.8" fill="#14171C"/>
       <line id="profCursor" x1="0" x2="0" y1="${top}" y2="${Y(0)}" stroke="#14171C" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/>
@@ -1502,14 +1545,14 @@ async function renderProfile(f, token) {
     <div class="profile-stats">
       <span>${t('prof.highest')} <b>${fmtM(maxE)}</b></span>
       <span>${t('prof.climb')} <b>${fmtM(climb)}</b></span>
-      <span>${t('prof.steepest')} <b>${(grade * 100).toFixed(0)}%</b></span>
+      <span>${t('prof.steepest')} <b>${base ? (grade * 100).toLocaleString(locale(), { maximumFractionDigits: 1 }) : (grade * 100).toFixed(0)}%</b></span>
     </div>
-    <p class="note" style="margin:8px 0 0">${f.properties.tunnel ? t('prof.noteTunnel', { tunnel: esc(t('tunnel.phrase', { name: tunnelName(f.properties.tunnel) })) }) : t('prof.note')}</p>
+    <p class="note" style="margin:8px 0 0">${valley ? t('prof.noteValley') : base ? t(base.more ? 'prof.noteBase2' : 'prof.noteBase') : f.properties.tunnel ? t('prof.noteTunnel', { tunnel: esc(t('tunnel.phrase', { name: tunnelName(f.properties.tunnel) })) }) : t('prof.note')}</p>
     <div class="profile-stats" id="profRead" style="margin-top:4px;min-height:16px"><span>${minE < 5 ? t('prof.nearSea') : t('prof.lowest', { m: fmtM(minE) })} · ${t('prof.descent', { m: fmtM(descent) })}</span></div>`;
 
   // Route 41's mountain stretch has a designed line: its bridges and tunnels come from the design, not the estimate.
   if (f.properties.id === 41) design41 ??= await getJSON('data/route41-design.json').catch(() => null);
-  if (token !== selectToken) return;
+  if (token !== selectToken || !box.isConnected) return; // the card was closed meanwhile
   box.insertAdjacentHTML('afterend', engineeringHTML(f, s, sm));
   if (lines.isRail(f)) lines.addStructures(f, $('#detail'));
 
@@ -1604,7 +1647,7 @@ function openTunnel(sec) {
     if (!me.ride) return;
     me.ride.setView(me.ride.cab ? 'out' : 'cab');
   };
-  import('./tunnel3d.js?v=20261224b')
+  import('./tunnel3d.js?v=20261231a')
     .then((m) => m.tunnelRide(box, { km: sec.km, phone: PHONE.matches }))
     .then((r) => (me.failed ? r.dispose() : (me.ride = r)))
     .catch((e) => ((me.failed = true), console.warn('3D tunnel not loaded:', e)));
@@ -1685,7 +1728,7 @@ function openWalkScreen() {
     console.warn('Walk not opened:', e);
     if (!me.gone) (box.classList.remove('on'), (box.querySelector('.walk-wait p').textContent = t('walk.fail')));
   };
-  const load = (start) => import('./walk3d.js?v=20261224b')
+  const load = (start) => import('./walk3d.js?v=20261231a')
     .then((m) => m.openWalk(box, { place, rail: type === 'town' ? modelPlaces.find((p) => p.id === '-town') : null, start, phone: PHONE.matches, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
     .then((v) => {
       if (me.gone) return v.dispose();
@@ -1749,28 +1792,49 @@ function walkMap(box, v) {
 }
 
 // ---------------------------------------------------------------------------
-// The ride by car along route 30 (road3d.js), over the whole screen. A step in the history, so Back closes it.
+// The rides by car (road3d.js) along routes 30 and 31, on 31 also on the train, over the whole screen. A step in the history, so Back closes it.
+// `km`: start at the nearest place we have to that km of the line. While it is open `road.km` tells where we are, and the page gets the event
+// 'ride-far' ({ route, km, way }) when somebody has zoomed out as far as it goes.
 // ---------------------------------------------------------------------------
 let road = null; // what is on screen
-function openRoadScreen() {
+function openRoadScreen({ way = null, km = null } = {}) {
   if (road) return;
+  const sel = here().sel, route = ROAD_RIDES[sel] ? sel : 30, f = byId.get(route), title = t(ROAD_RIDES[route]), ways = RIDE_BOTH[route] ?? ['car'];
+  let now = ways.includes(way) ? way : ways[0], W = RIDE_WAYS[now];
+  // The trip bar: the next place, the minutes to it at the plan's mean speed, and where we are on the line.
+  const L = RIDE_BOTH[route] ? lines.line(f) : null, pauseBtn = '<button class="road-round" data-pause><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>';
   const focus = document.activeElement, box = document.createElement('div'), $$ = (s) => box.querySelector(s);
   box.className = 'road-ride';
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-modal', 'true');
-  box.setAttribute('aria-label', t('road.title'));
+  box.setAttribute('aria-label', title);
   box.innerHTML = `<div class="road-shade"></div>
-    <header><div><b>${t('road.title')}</b><p aria-live="polite" data-place></p></div><button class="round-btn" data-x aria-label="${t('tour.close')}" title="${t('tour.close')}">${ICONS.close}</button></header>
-    <footer><div class="road-acts"><button class="road-round" data-pause><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button><button class="road-pill" data-seat>${t('road.seat')}</button></div>
-      <div class="road-bar"><i></i></div><p>${t('road.note')}<small>© OpenStreetMap contributors, terrain Mapzen</small></p></footer>
+    <header><div><b>${title}</b><p aria-live="polite" data-place></p>${ways.length > 1 ? `<div class="road-ways" role="group">${ways.map((k) => `<button data-way="${k}" aria-pressed="${k === now}">${t(RIDE_WAYS[k].word)}</button>`).join('')}</div>` : ''}</div><button class="round-btn" data-x aria-label="${t('tour.close')}" title="${t('tour.close')}">${ICONS.close}</button></header>
+    <footer><div class="road-acts">${L ? '' : pauseBtn}<button class="road-pill" data-seat>${t(W.seat)}</button><div class="road-zoom"><button class="road-round" data-zoom="0.72" aria-label="${t('road.nearer')}" title="${t('road.nearer')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="road-round" data-zoom="1.39" aria-label="${t('road.farther')}" title="${t('road.farther')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></div></div>
+      ${L ? `<div class="road-trip" style="--r:${routeColor(route)};--r-sat:${routeColor(route, true)}"><div class="ride-top"><span class="no">${route}</span><div class="ride-text"><b data-next></b><small data-in></small></div>${pauseBtn}</div>
+        <div class="ride-track"><i class="done"></i>${L.stops.map((s) => `<i class="tick" style="left:${((s.d / L.total) * 100).toFixed(1)}%"></i>`).join('')}<span class="run"><i class="dot"></i></span></div></div>` : '<div class="road-bar"><i></i></div>'}<p>${t('road.note')}<small>© OpenStreetMap contributors, terrain Mapzen</small></p></footer>
     <div class="road-cover wait"><p role="status">${t('road.wait')}</p></div>
     <div class="road-cover end" hidden><div><p role="status"></p><button data-again>${t('road.again')}</button></div></div>`;
   document.body.append(box);
   const others = [...document.body.children].filter((c) => c !== box && !c.inert && c.tagName !== 'SCRIPT');
   for (const c of others) c.inert = true;
   const wait = $$('.wait'), end = $$('.end'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let was = null, still = 0;
+  const trip = (km) => { // `km` along the plan's line; at a soft cut the dot glides to the next place
+    const d = clamp(L.flip((km * L.total) / f.properties.km), 0, L.total), now = performance.now(), far = was !== null && Math.abs(d - was) > 0.5;
+    if (!far && now < still) return;
+    was = d;
+    still = now + (far && !calm ? 1500 : 200);
+    const next = L.stops.find((s) => s.d > d) ?? L.stops.at(-1), put = (s, x) => { const o = $$(s); if (o.textContent !== x) o.textContent = x; };
+    $$('.ride-track').classList.toggle('glide', far && !calm);
+    $$('.ride-track .run').style.transform = `translateX(${(d / L.total) * 100}%)`;
+    $$('.ride-track .done').style.transform = `scaleX(${d / L.total})`;
+    put('[data-next]', t(next === L.stops.at(-1) ? 'ride.last' : 'ride.next', { name: next.name }));
+    put('[data-in]', t(W.in, { time: fmtMin(((next.d - d) / L.total) * (f.properties.km / ENG.rail[W.speed])) }));
+  };
   const me = (road = {
-    ride: null, gone: false,
+    ride: null, gone: false, route,
+    get km() { return me.ride?.km ?? null; }, get way() { return now; },
     close() {
       if (me.gone) return;
       me.gone = true;
@@ -1791,7 +1855,9 @@ function openRoadScreen() {
     const going = !!me.ride?.going;
     $$('[data-pause] path').setAttribute('d', going ? 'M8 5v14M16 5v14' : 'M8 5l11 7-11 7z');
     $$('[data-pause]').setAttribute('aria-label', t(going ? 'road.pause' : 'road.play'));
-    $$('[data-pause]').disabled = $$('[data-seat]').disabled = !me.ride;
+    for (const b of box.querySelectorAll('[data-pause], [data-seat], [data-zoom]')) b.disabled = !me.ride;
+    $$('[data-seat]').textContent = t(me.ride?.inside ? W.behind : W.seat);
+    for (const b of box.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === now));
   };
   const over = (key) => {
     if (me.gone) return;
@@ -1808,24 +1874,26 @@ function openRoadScreen() {
     me.ride?.dispose();
     me.ride = null;
     box.querySelectorAll('canvas').forEach((c) => (c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext(), c.remove()));
-    $$('[data-seat]').textContent = t('road.seat');
-    over('road.bad');
+    over(navigator.onLine ? 'road.bad' : 'street.bad'); // no internet, or the graphics stopped
   };
   const load = () => {
     wait.hidden = false;
     end.hidden = true;
     wait.classList.remove('done');
-    import('./road3d.js?v=20261224b')
+    import('./road3d.js?v=20261231a')
       .then((m) => m.openRoad(box, {
-        phone: PHONE.matches, calm,
-        onTime: (a, b) => ($$('.road-bar i').style.width = `${(a / b) * 100}%`),
+        route, train: now === 'train', km, phone: PHONE.matches, calm,
+        onTime: (a, b) => L || ($$('.road-bar i').style.width = `${(a / b) * 100}%`),
+        onWay: (km) => L && !me.gone && trip(km),
         onPlace: (k) => ($$('[data-place]').textContent = t(`road.${k}`)),
         onEnd: () => over('road.end'),
+        onFar: (x) => dispatchEvent(new CustomEvent('ride-far', { detail: { route, km: x.km, way: now } })),
         onLost: () => fail('graphics memory lost'),
       }))
       .then((r) => {
         if (me.gone) return r?.dispose();
         me.ride = r;
+        if (r.train !== (now === 'train')) r.kind(now === 'train'); // changed while it was loading
         wait.classList.add('done');
         setTimeout(() => (wait.hidden = true), 500);
         if (!calm) r.play();
@@ -1841,7 +1909,18 @@ function openRoadScreen() {
     else (end.hidden = true, me.ride.play());
     buttons();
   };
-  $$('[data-seat]').onclick = () => me.ride && ($$('[data-seat]').textContent = t(me.ride.view() ? 'road.behind' : 'road.seat'));
+  $$('[data-seat]').onclick = () => me.ride && (me.ride.view(), buttons());
+  for (const b of box.querySelectorAll('[data-zoom]')) b.onclick = () => me.ride?.zoom(+b.dataset.zoom);
+  // Changing over: the ride goes on at the same place, and the bar counts the minutes of the other one.
+  for (const b of box.querySelectorAll('[data-way]')) b.onclick = () => {
+    if (b.dataset.way === now) return;
+    now = b.dataset.way;
+    W = RIDE_WAYS[now];
+    was = null;
+    still = 0;
+    buttons();
+    me.ride?.kind(now === 'train');
+  };
   $$('[data-again]').onclick = () => {
     if (!me.ride) return load();
     end.hidden = true;
@@ -1862,9 +1941,72 @@ function openRoadScreen() {
   }, 500);
 }
 
+// ---------------------------------------------------------------------------
+// "How it reaches and leaves your home": the cut-open street (street-page.js), under the app's own bar. Each service is a
+// step in the history ('street', 'street:water') with its own address; X and Esc go back to the map in one go.
+// Ways in: the card on top of Development and the button on every drinking water and wastewater plant ([data-street]).
+// ---------------------------------------------------------------------------
+let street = null; // what is on screen
+const STREET = ['water', 'dirty', 'rain', 'power', 'names', 'lights', 'gas', 'trash', 'net', 'fire', 'bus', 'shelter'];
+const isStreet = (ov) => /^street(:|$)/.test(ov ?? '');
+const STREET_OF = { waterPlant: 'water', sewagePlant: 'dirty' }; // which service a plant opens
+const openStreet = (service) => go({ page: state.page, sel: state.selected, ov: service ? `street:${service}` : 'street' }, { move: false });
+const streetCard = () => `<button class="street-card" data-street="all">${pic('street', true)}<span><b>${t('street.title')}</b><small>${t('street.note')}</small></span>${ICONS.chev}</button>`;
+const streetBtn = (p) => (STREET_OF[p.kind] ? `<button class="btn street-btn" data-street="${STREET_OF[p.kind]}">${ico('home')} ${t(`street.${STREET_OF[p.kind]}`)}</button>` : '');
+function openStreetScreen(service) {
+  if (street) return street.show(service);
+  const focus = document.activeElement, box = document.createElement('div');
+  box.className = 'street';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', t('street.title'));
+  box.innerHTML = `<button class="round-btn" data-x aria-label="${t('tour.close')}" title="${t('tour.close')}">${ICONS.close}</button>`;
+  document.body.append(box);
+  // The bar on top stays in use: name, language, share.
+  const others = [...document.body.children].filter((c) => c !== box && !c.inert && !c.matches('.topbar, .toast, script'));
+  for (const c of others) c.inert = true;
+  const me = (street = {
+    page: null, service, gone: false,
+    show: (s) => ((me.service = s), me.page?.show(s)),
+    again() {
+      box.setAttribute('aria-label', t('street.title'));
+      box.querySelector('[data-x]').title = t('tour.close');
+      box.querySelector('[data-x]').setAttribute('aria-label', t('tour.close'));
+      me.page?.again();
+    },
+    close() {
+      if (me.gone) return;
+      me.gone = true;
+      if (street === me) street = null;
+      clearInterval(me.nap);
+      delete map.triggerRepaint; // the map wakes up
+      map.triggerRepaint();
+      for (const c of others) c.inert = false;
+      box.classList.add('off');
+      me.page?.stop();
+      setTimeout(() => box.remove(), 260); // after the fade
+      if (focus?.isConnected) focus.focus({ preventScroll: true });
+    },
+  });
+  box.querySelector('[data-x]').onclick = () => closeOverlay();
+  if (focus && focus !== document.body) box.querySelector('[data-x]').focus({ preventScroll: true }); // not for a link: a ring around the X would be all one sees
+  streetFile().then((m) => {
+    if (me.gone) return;
+    me.page = m.openStreet(box, { phone: PHONE, lang: getLang, pick: openStreet, all: () => (here().list ? history.back() : go({ page: state.page, sel: state.selected, ov: 'street' }, { move: false, replace: true })) });
+    me.page.show(me.service);
+  }).catch((e) => (console.warn('Street not opened:', e), me.gone || (toast(t('street.bad')), closeOverlay())));
+  // The map underneath rests, once it has its pictures and stands still.
+  const t0 = Date.now();
+  me.nap = setInterval(() => {
+    if ((!map.areTilesLoaded() || map.isMoving()) && Date.now() - t0 < 6000) return;
+    clearInterval(me.nap);
+    map.triggerRepaint = () => {};
+  }, 500);
+}
+
 // `sec`: ride only one stretch of the route (a tunnel), from a little before it to a little after it.
 function flyAlong(route, sec) {
   stopFly();
+  if (!sec && RIDE_BOTH[route.properties?.id]) return go({ page: state.page, sel: route.properties.id, ov: 'road' }, { move: false }); // the real ride
   const inside = sec ? openTunnel(sec) : null; // the 3D tunnel gets ready while we fly to its entrance
   const f = lines.track(route);
   const L = lines.isRail(route) ? lines.line(route) : null;
@@ -1888,7 +2030,7 @@ function flyAlong(route, sec) {
   // Tunnel stretches (from the Engineering card's terrain analysis): a label shows while passing over them.
   const tunnels = sec ? [[sec.from, sec.to]] : (f._secs?.tunnel ?? []).map((run) => [projectOn(f, run[0]).d, projectOn(f, run.at(-1)).d].sort((a, b) => a - b)).filter(([a, b]) => b - a > 0.3);
   const tName = f.properties.tunnel ? tunnelName(f.properties.tunnel) : displayName(f.properties);
-  const tunnelText = (km) => sec?.label ?? t('tunnel.inside', { name: tName, km: fmtKm(km) });
+  const tunnelText = (km, i) => sec?.label ?? t('tunnel.inside', { name: i > 0 && f.properties.base ? displayName(f.properties) : tName, km: fmtKm(km) }); // the name belongs to the first long tunnel
   const look = Math.max(1, span * 0.05);
   const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
   let brg = bearing(along(coords, cum, start), along(coords, cum, start + look));
@@ -1954,7 +2096,7 @@ function flyAlong(route, sec) {
     map.jumpTo({ center: p, bearing: brg, pitch: 72, zoom });
     board(d, ts);
     const inT = tunnels.find(([a, b]) => d >= a && d <= b);
-    tunnelOverlay(!!inT, inT ? tunnelText(inT[1] - inT[0]) : null);
+    tunnelOverlay(!!inT, inT ? tunnelText(inT[1] - inT[0], tunnels.indexOf(inT)) : null);
     if (t < 1) flyRaf = requestAnimationFrame(step);
     else {
       stopFly();
@@ -1973,11 +2115,13 @@ $('#flyStop').onclick = stopFly;
 // ---------------------------------------------------------------------------
 // Panel
 // ---------------------------------------------------------------------------
+// Two routes on one track (5 on 45): in every total the shared km count once.
+const ownKm = (f) => (f.properties.km ?? 0) - (f.properties.shared ?? 0);
 function catTotals(features) {
   const t = Object.fromEntries(CAT_KEYS.map((k) => [k, { count: 0, km: 0 }]));
   for (const f of features) {
     t[f.properties.category].count++;
-    t[f.properties.category].km += f.properties.km ?? 0;
+    t[f.properties.category].km += /Polygon/.test(f.geometry.type) ? 0 : ownKm(f); // a shore is not a length of river
   }
   return t;
 }
@@ -1993,10 +2137,11 @@ function buildPanel() {
   watchPics($('#panel'));
   // One listener for everything that leads somewhere, wherever it is drawn.
   document.addEventListener('click', (e) => {
-    const x = e.target.closest?.('[data-pic],[data-tun],[data-ride],[data-nav],[data-back],[data-close],[data-share],[data-coll],[data-dept],[data-item],[data-line],.item[data-id],.line-row[data-id],[data-page]');
+    const x = e.target.closest?.('[data-street],[data-pic],[data-tun],[data-ride],[data-nav],[data-back],[data-close],[data-share],[data-coll],[data-dept],[data-item],[data-line],.item[data-id],.line-row[data-id],[data-page]');
     if (!x) return;
     const d = x.dataset;
-    if (d.pic) openPic(d.pic);
+    if (d.street) openStreet(d.street === 'all' ? null : d.street);
+    else if (d.pic) openPic(d.pic);
     else if (d.tun) openTun(d.tun);
     else if (d.ride) flyAlong(byId.get(Number(d.ride)));
     else if (d.nav || d.page) openPage(d.nav ?? d.page);
@@ -2114,6 +2259,8 @@ function wireSheet() {
     const room = window.innerHeight - TABBAR;
     return { peek: PEEK, half: room * 0.52, full: room - 60 };
   };
+  // Scrolled, the page's text passes under the handle: it then lies on a plain strip.
+  $('#panelBody').addEventListener('scroll', () => sheet.classList.toggle('scrolled', $('#panelBody').scrollTop > 4), { passive: true });
   $('#sheetHandle').onclick = () => setSheet(sheet.dataset.state === 'full' ? 'half' : 'full');
   let drag = null, swallow = false;
   sheet.addEventListener('pointerdown', (e) => {
@@ -2165,11 +2312,13 @@ function setOverlay(name, { push = false } = {}) {
   else road?.close();
   if (name === 'tour') openTourScreen();
   else tour?.close();
+  if (isStreet(name)) openStreetScreen(name.split(':')[1] ?? null);
+  else street?.close();
   if (push && PHONE.matches && here().ov !== name) {
     const cur = here();
     return go({ page: cur.page, sel: cur.sel, ov: name }, { move: false });
   }
-  if (name) document.body.dataset.ov = name;
+  if (name) document.body.dataset.ov = name.split(':')[0];
   else delete document.body.dataset.ov;
   $('#layersPanel').hidden = name !== 'layers';
   $('#btnLayers')?.classList.toggle('on', name === 'layers');
@@ -2180,8 +2329,14 @@ function setOverlay(name, { push = false } = {}) {
     if (document.activeElement === $('#search')) $('#search').blur();
   } else runSearch($('#search').value);
 }
+let leaving = false; // on the way out of the street: a second tap must not go one step too far
 function closeOverlay() {
-  if (here().ov) history.back();
+  const { ov, in: steps } = here();
+  if (isStreet(ov)) {
+    if (leaving) return;
+    leaving = true;
+    history.go(-(steps ?? 1));
+  } else if (ov) history.back();
   else setOverlay(null);
 }
 const toggleOverlay = (name) => (document.body.dataset.ov === name ? closeOverlay() : setOverlay(name, { push: true }));
@@ -2212,7 +2367,7 @@ function renderHome() {
   const rail = lines.rail();
   const place = (id) => (id ? esc(placeName(byId.get(id).properties.name.replace(/\s*\(.*\)$/, ''))) : t('home.choose'));
   $('#home').innerHTML = `<div class="home-head"><h1>${t('home.h1')} <em>${t('home.more')}</em></h1><button class="tour-go" id="btnTour">${ICONS.play} ${t('btn.tour')}</button></div>
-    <p class="lead">${t('home.sub', { n: rail.length, km: fmtKm(rail.reduce((a, f) => a + f.properties.km, 0)) })}</p>
+    <p class="lead">${t('home.sub', { n: rail.length, km: fmtKm(rail.reduce((a, f) => a + ownKm(f), 0)) })}</p>
     <div class="go-box">
       <button data-go="From"><small>${t('trip.from')}</small><b>${place(state.trip.from)}</b></button>
       <button data-go="To"><small>${t('trip.to')}</small><b>${place(state.trip.to)}</b></button>
@@ -2312,7 +2467,7 @@ function groupsHTML(d) {
 }
 function deptHTML(name) {
   const f = depts.features.find((x) => x.properties.name === name);
-  const feats = plan.features.filter((x) => x.properties.dept === name);
+  const feats = plan.features.filter((x) => x.properties.dept === name && x.properties.tier !== 'river');
   const tt = catTotals(feats);
   const roadKm = ROAD_CATS.reduce((sum, k) => sum + tt[k].km, 0);
   const towns = tt.city.count + tt.town.count;
@@ -2327,7 +2482,7 @@ function deptHTML(name) {
   const keys = new Set(feats.filter((x) => ['city', 'town', 'station'].includes(x.properties.category)).map((x) => placeKey(x.properties.city ?? x.properties.name)));
   const served = lines.rail().filter((x) => x.properties.dept === name || lines.line(x).stops.some((st) => keys.has(st.key)));
   const others = feats.filter((x) => ROAD_CATS.includes(x.properties.category) && x.properties.tier === 'national' && !lines.isRail(x)).sort((a, b) => b.properties.km - a.properties.km);
-  const cost = feats.filter((x) => x.geometry.type === 'LineString' && engKind(x.properties)).reduce((sum, x) => sum + routeMid(x), 0);
+  const cost = feats.filter((x) => x.geometry.type === 'LineString' && engKind(x.properties)).reduce((sum, x) => sum + ownMid(x), 0);
   return `<header class="place-head">${headTop(name)}<div class="dept-title"><div><h2>${esc(name)}</h2><p class="sub">${t('fact.dept')} · ${t('places.people', { n: fmtPeople(stats?.depts[name]) })}</p></div>${deptShape(f)}</div></header>
     ${cities.length ? `<section class="block"><h3>${t('dept.cities')}</h3><div class="chips">${cities.map((x) => `<button class="chip" data-item="${x.properties.id}">${esc(placeName(x.properties.name.replace(/\s*\(.*\)$/, '')))}</button>`).join('')}</div></section>` : ''}
     ${served.length ? `<section class="block"><h3>${t('nav.routes')}</h3>${lines.board(served)}</section>` : ''}
@@ -2426,8 +2581,17 @@ function runSearch(q) {
   box.scrollTop = 0;
 }
 
+// The link the Share button gives. The street: only the street and the service. In Creole: the small page ht/, which shows
+// the preview in Creole and opens the map in Creole. To take the Creole page out: the `ht` line here and the folder ht/.
+function shareLink() {
+  const url = new URL(location.href), { ov } = here();
+  if (isStreet(ov)) url.hash = `street=${ov.split(':')[1] ?? 'all'}`;
+  if (getLang() === 'ht') (url.searchParams.delete('lang'), (url.pathname = url.pathname.replace(/[^/]*$/, 'ht/')));
+  return url.href;
+}
 async function share(name) {
-  const url = location.href;
+  const url = shareLink();
+  name ??= street?.page?.title();
   const title = name ? `${name} — ${t('app.title')}` : t('app.title');
   if (navigator.share && PHONE.matches) {
     try {
@@ -2504,6 +2668,7 @@ function changeLang(code) {
   for (const id of ['osm-water', 'osm-towns', 'osm-islands', 'osm-villages', 'osm-suburbs']) map.getLayer(id) && map.setLayoutProperty(id, 'text-field', osmName());
   map.getLayer('osm-airports') && map.setLayoutProperty('osm-airports', 'text-field', ['concat', '✈ ', osmName()]);
   map.getLayer('osm-country') && map.setLayoutProperty('osm-country', 'text-field', osmCountryName());
+  street?.again();
   toast(label);
 }
 
@@ -2669,6 +2834,7 @@ function renderDevPanel() {
   if ($('#devPics').dataset.lang !== getLang()) { // not again at every switch: the pictures would blink
     $('#devPics').dataset.lang = getLang();
     $('#devPics').innerHTML = plannedBand();
+    $('#devStreet').innerHTML = streetCard();
   }
   $('#devThemes').innerHTML = Object.entries(DEV_THEMES).map(([k, color]) => {
     const [name, hint] = t(`theme.${k}`);
@@ -2840,6 +3006,7 @@ function renderDevDetail(f) {
     <div class="actions">
       ${walkable(p.id) ? `<button class="btn primary" id="btnWalk">${ico('walk')} ${t('walk.here')}</button>` : ''}
       ${hasView(p) ? `<button class="btn ${walkable(p.id) ? '' : 'primary'}" id="btn3dView">${ico('mountain')} ${t('btn.view3d')}</button>` : ''}
+      ${streetBtn(p)}
       <button class="btn" id="btnZoom">${ICONS.zoom} ${t('btn.zoom')}</button>
       <a class="btn" href="${gmapsLink(f)}" target="_blank" rel="noopener">${ICONS.map} ${t('btn.gmaps')}</a>
     </div>
@@ -2878,6 +3045,8 @@ function engKind(p) {
   if (p.category === 'ring') return p.tier === 'local' ? 'ringLocal' : 'ringNat';
   return ENG[p.category] ? p.category : null;
 }
+// The steepest the train line gets, for the words of the card: 2.5 %, or what was measured on a valley way that is steeper (route 34: 3 %).
+const railGrade = (p) => ({ grade: (numbers?.valley?.[p.id]?.grade ?? ENG.rail.grade * 100).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
 const fmtB = (v) => (v / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 });
 const fmtRange = (a, b) => (a >= 1000 ? `$${fmtB(a)}–${fmtB(b)} B` : b >= 1000 ? `$${Math.round(a)} M–${fmtB(b)} B` : `$${Math.round(a)}–${Math.round(b)} M`);
 const fmtMoney = (m) => (m >= 1000 ? `$${(m / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} B` : `$${Math.round(m).toLocaleString(locale())} M`);
@@ -2912,7 +3081,8 @@ function engineeringHTML(f, s, sm) {
     for (let j = Math.max(0, i - win); j <= Math.min(n - 1, i + win); j++) (sum += sm[j]), c++;
     return sum / c;
   });
-  const own = p.id === 41 && design41 ? [design41.startKm, design41.startKm + design41.sections.at(-1).to] : null;
+  const base = numbers?.base?.[p.id] ?? numbers?.valley?.[p.id]; // one long low tunnel, or a low valley: its place and its bridges are measured, not estimated here
+  const own = p.id === 41 && design41 ? [design41.startKm, design41.startKm + design41.sections.at(-1).to] : base ? [0, s.at(-1).d] : null;
   const F = avg.slice(), Bk = avg.slice();
   for (let i = 1; i < n; i++) F[i] = clamp(avg[i], F[i - 1] - g, F[i - 1] + g);
   for (let i = n - 2; i >= 0; i--) Bk[i] = clamp(avg[i], Bk[i + 1] - g, Bk[i + 1] + g);
@@ -2931,7 +3101,16 @@ function engineeringHTML(f, s, sm) {
     if (types[i]) (runs[types[i]] ??= []).push(s.slice(Math.max(0, i - 1), Math.min(n, j + 2)).map((v) => v.p));
     i = j + 1;
   }
-  if (own) for (const q of design41.sections) {
+  if (base) {
+    const cum = f._cum, piece = (a, b) => [along(f.geometry.coordinates, cum, a), ...f.geometry.coordinates.filter((_, i) => cum[i] > a && cum[i] < b), along(f.geometry.coordinates, cum, b)];
+    const built = [...base.bridges.map((q) => ['viaduct', ...q]), ...(base.from == null ? [] : [base, ...(base.more ?? [])]).map((q) => ['tunnel', q.from, q.to])].sort((a, b) => a[1] - b[1]);
+    let d = 0;
+    for (const [type, a, b] of [...built, ['', cum.at(-1), cum.at(-1)]]) {
+      if (a - d > 0.02) (runs.surface ??= []).push(piece(d, a));
+      if (type) (runs[type] ??= []).push(piece(a, b));
+      d = b;
+    }
+  } else if (own) for (const q of design41.sections) {
     const at = (km) => Math.round((km * 1000) / design41.stepM);
     (runs[{ bridge: 'viaduct', tunnel: 'tunnel', ground: 'surface' }[q.type]] ??= []).push(design41.points.slice(at(q.from), at(q.to) + 1).map((v) => v.slice(0, 2)));
   }
@@ -2953,7 +3132,7 @@ function engineeringHTML(f, s, sm) {
   if (e.train) times.push(tile(fmtMin(km / e.train), ico('train') + t('eng.train')));
   return `<section class="block eng">
     <h3>${t('eng.title')}</h3>
-    <p class="eng-spec">${esc(t(e.spec))}</p>
+    <p class="eng-spec">${esc(t(e.spec, railGrade(p)))}</p>
     <div class="bar">${order.map((key) => `<span style="--c:${ENG_COLORS[key]};width:${(parts[key] / km) * 100}%" title="${t(`eng.${key}`)}"></span>`).join('')}</div>
     <div class="legend-row legs" title="${esc(t('ex.sec'))}">${order.map((key) => `<button class="leg" data-act="sec" data-k="${key}" style="--c:${ENG_COLORS[key]}"><i></i>${t(`eng.${key}`)} ${fmtKm(parts[key])}</button>`).join('')}</div>
     <div class="eng-tiles">
@@ -3042,12 +3221,12 @@ function onAct(x, f, el) {
     const v = x.querySelector('b').textContent;
     navigator.clipboard?.writeText(v).then(() => toast(t('toast.coords')), () => toast(v));
   } else if (act === 'dept') goDept(p.dept);
-  else if (act === 'mode') explainAt(x, act, esc(t(ENG[k].spec)));
+  else if (act === 'mode') explainAt(x, act, esc(t(ENG[k].spec, railGrade(p))));
   else if (act === 'tier') explainAt(x, act, t(p.tier === 'local' ? 'ex.local' : 'ex.national'));
-  else if (act === 'rail') explainAt(x, act, t('ex.rail'));
+  else if (act === 'rail') explainAt(x, act, t('ex.rail', railGrade(p)));
   else if (act === 'tunnel') {
     const has = !!f._secs?.tunnel;
-    explainAt(x, act, `${t('ex.tunnel', { name: esc(tunnelName(p.tunnel)) })}${has ? ` ${t('ex.tunnelMap')}` : ''}`);
+    explainAt(x, act, `${t(p.base ? (p.base.length > 2 ? 'ex.tunnelBase2' : 'ex.tunnelBase') : 'ex.tunnel', { name: esc(tunnelName(p.tunnel)) })}${has ? ` ${t('ex.tunnelMap')}` : ''}`);
     if (has) showSec(x.classList.contains('on') ? 'tunnel' : null);
   } else if (act === 'sec') showSec(secShown === x.dataset.k ? null : x.dataset.k, true);
   else if (act === 'cost') explainAt(x, act, costHTML(f));
@@ -3139,7 +3318,7 @@ getJSON('data/today.json').then((d) => {
   today = d.routes;
   refreshTimes();
 }).catch(() => {});
-getJSON('data/numbers.json').then((d) => {
+const numbersReady = getJSON('data/numbers.json').then((d) => {
   numbers = d;
   refreshTimes();
 }).catch(() => {});
@@ -3204,15 +3383,18 @@ function whyHTML(f) {
   const shorter = Math.round((1 - p.km / r.km) * 100);
   const sec = numbers?.routes[p.id] ?? {};
   const tunnel = sec.tunnel ?? 0, viaduct = sec.viaduct ?? 0;
+  const base = numbers?.base?.[p.id], tens = (m, up) => (Math[up ? 'ceil' : 'round'](m / 10) * 10).toLocaleString(locale());
   let reason;
-  if (tunnel >= 5) reason = t('why.tunnels', { tunnel: fmtKm(tunnel), viaduct: fmtKm(viaduct) });
+  if (base) reason = t(base.more ? (base.one ? 'why.base2' : 'why.base2b') : base.to - base.from < 2 ? 'why.baseShort' : 'why.base', { peak: tens(base.peak), tunnel: fmtKm(tunnel), saved: fmtKm(Math.round(r.km - p.km)), high: tens(base.high, true), ...(base.one && { more: fmtKm(base.one.km - p.km), top: tens(base.one.high, true) }) }); // one: the way with the first tunnel only
+  else if (numbers?.valley?.[p.id]) reason = t(numbers.valley[p.id].coast ? 'why.coast' : 'why.valley', { high: tens(numbers.valley[p.id].high, true) });
+  else if (tunnel >= 5) reason = t('why.tunnels', { tunnel: fmtKm(tunnel), viaduct: fmtKm(viaduct) });
   else if (shorter >= 15) reason = t('why.direct', { n: (r.km / r.crowKm).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
   else reason = t('why.same');
   const climb = r.topM >= 300 ? t('why.climb', { top: r.topM.toLocaleString(locale()), climb: r.climbM.toLocaleString(locale()) }) : '';
   return `<section class="block why"><h3>${t('route.time')}</h3>
     ${lines.bars([{ cls: 'today', label: t('board.today'), h: now }, { cls: 'car', label: t('board.car'), h: car }, { cls: 'train', label: t('board.plan'), h: train }])}
     ${now > train ? `<p class="gain">${t('route.saved', { time: fmtMin(now - train) })}</p>` : ''}
-    <p>${shorter >= 5 ? `${t('why.shorter', { n: shorter })} ` : ''}${climb} ${reason}</p>
+    <p>${shorter >= 5 && !base ? `${t('why.shorter', { n: shorter })} ` : ''}${climb} ${reason}</p>
     <button class="text-btn" id="btnWhyToday">${t('why.show')}</button>
     <p class="source">${t('why.note')}</p>
   </section>`;
@@ -3420,7 +3602,7 @@ const PAGES = {
     html(key) {
       const feats = collSet(key);
       const { title, note, up } = collText(key);
-      const km = feats.reduce((s, f) => s + (f.geometry.type === 'LineString' ? f.properties.km ?? 0 : 0), 0);
+      const km = feats.reduce((s, f) => s + (f.geometry.type === 'LineString' ? ownKm(f) : 0), 0);
       const [k, dept] = key.split('@');
       const g = groupOf(k);
       const inDepts = k.includes('~') && !dept ? new Set(feats.map((f) => f.properties.dept).filter(Boolean)).size : 0;
@@ -3452,13 +3634,13 @@ const PAGES = {
 };
 
 // ---------- Plan in numbers ----------
-function routeMid(f) {
+const ownMid = (f) => routeMid(f) - (numbers?.shared?.[f.properties.id] ? routeMid(f, numbers.shared[f.properties.id]) : 0); // without the track of another route
+function routeMid(f, parts = numbers?.routes[f.properties.id] ?? { surface: f.properties.km ?? 0 }) {
   const p = f.properties;
   const k = engKind(p);
   if (!k) return 0;
   if (k === 'ferry') return 35;
   const c = ENG[k].cost;
-  const parts = numbers?.routes[p.id] ?? { surface: p.km ?? 0 };
   return Object.entries(parts).reduce((s, [key, len]) => s + len * (c[key] ?? c.surface), 0);
 }
 const numSort = { key: 'people', dir: -1 };
@@ -3468,11 +3650,11 @@ function numbersHTML() {
   let mid = 0;
   const sec = { surface: 0, mountain: 0, viaduct: 0, tunnel: 0 };
   for (const f of lines) {
-    mid += routeMid(f);
-    for (const [k, v] of Object.entries(numbers.routes[f.properties.id] ?? {})) sec[k] += v;
+    mid += ownMid(f);
+    for (const [k, v] of Object.entries(numbers.routes[f.properties.id] ?? {})) sec[k] += v - (numbers.shared?.[f.properties.id]?.[k] ?? 0);
   }
-  const natKm = lines.filter((f) => f.properties.tier === 'national').reduce((s, f) => s + f.properties.km, 0);
-  const localKm = lines.filter((f) => f.properties.tier === 'local').reduce((s, f) => s + f.properties.km, 0);
+  const natKm = lines.filter((f) => f.properties.tier === 'national').reduce((s, f) => s + ownKm(f), 0);
+  const localKm = lines.filter((f) => f.properties.tier === 'local').reduce((s, f) => s + ownKm(f), 0);
   const secTot = Object.values(sec).reduce((a, b) => a + b, 0) || 1;
   const order = ['surface', 'mountain', 'viaduct', 'tunnel'].filter((k) => sec[k] > 0.5);
   const tot = catTotals(plan.features);
@@ -3483,7 +3665,7 @@ function numbersHTML() {
   const rows = names.map((name) => {
     const feats = lines.filter((f) => f.properties.dept === name);
     const c = numbers.cover[name] ?? {};
-    return { name, people: stats.depts[name] ?? c.people ?? 0, km: feats.reduce((s, f) => s + f.properties.km, 0), cost: feats.reduce((s, f) => s + routeMid(f), 0), st: c.people ? c.st5 / c.people : 0 };
+    return { name, people: stats.depts[name] ?? c.people ?? 0, km: feats.reduce((s, f) => s + ownKm(f), 0), cost: feats.reduce((s, f) => s + ownMid(f), 0), st: c.people ? c.st5 / c.people : 0 };
   });
   rows.sort((a, b) => (numSort.key === 'name' ? a.name.localeCompare(b.name) * -numSort.dir : (a[numSort.key] - b[numSort.key]) * numSort.dir));
   const between = lines.filter((f) => !f.properties.dept).reduce((s, f) => s + routeMid(f), 0);
@@ -3537,6 +3719,9 @@ function wireNumbers(box, key, move) {
 }
 
 // ---------- Trip planner ----------
+// Crossings that are junctions though no line ends there: the ring road of Fond-des-Nègres and route 45; road 212 from Bombardopolis and route 33, 0.9 km east of Baie-de-Henne;
+// the places where route 5 comes on to the track of route 45 and leaves it (docs/route-5-low-way.md)
+const TRIP_JOINS = [[-73.2234, 18.3567], [-73.1995, 19.6635], [-73.45598, 18.27581], [-73.47752, 18.26451], [-73.63724, 18.26288]];
 const TRIP_ROADS = ['corridor', 'trunk', 'bridge', 'ferry', 'ring', 'urban', 'feeder'];
 const placeKey = (name) => norm(name.replace(/\s*\(.*\)$/, ''));
 let placesCache = null;
@@ -3575,6 +3760,7 @@ const tripSpeed = (p) => (p.category === 'ferry' ? 30 : ENG[engKind(p)]?.car ?? 
 // Road graph of the planned network. Lines are cut wherever another line ends on them and where a town
 // sits next to them; nodes closer than ~1 km merge.
 let graph = null;
+const inBase = (f, d) => !!f.properties.base?.some((a, i, b) => i % 2 === 0 && d > a + 0.02 && d < b[i + 1] - 0.02); // base: in, out (two tunnels: in, out, in, out)
 function buildGraph() {
   const lines = plan.features.filter((f) => f.geometry.type === 'LineString' && TRIP_ROADS.includes(f.properties.category));
   const nodes = [];
@@ -3591,12 +3777,13 @@ function buildGraph() {
   };
   const near = (f, p, padDeg) => p[0] > f._bbox[0] - padDeg && p[0] < f._bbox[2] + padDeg && p[1] > f._bbox[1] - padDeg && p[1] < f._bbox[3] + padDeg;
   const cuts = new Map(lines.map((f) => [f, [{ d: 0, pt: f.geometry.coordinates[0] }, { d: f._cum.at(-1), pt: f.geometry.coordinates.at(-1) }]]));
-  const ends = lines.flatMap((f) => [f.geometry.coordinates[0], f.geometry.coordinates.at(-1)]);
+  const ends = [...lines.flatMap((f) => [f.geometry.coordinates[0], f.geometry.coordinates.at(-1)]), ...TRIP_JOINS];
   for (const f of lines) {
     const total = f._cum.at(-1);
     for (const e of ends) {
       if (!near(f, e, 0.02)) continue;
       const r = projectOn(f, e);
+      if (inBase(f, r.d)) continue; // no road joins inside a long low tunnel
       if (r.dist < TOL && r.d > 0.3 && r.d < total - 0.3) cuts.get(f).push({ d: r.d, pt: e });
     }
   }
@@ -3606,11 +3793,18 @@ function buildGraph() {
     let best = null;
     for (const f of lines) {
       if (!near(f, pt, 0.06)) continue;
-      const r = projectOn(f, pt);
+      let r = projectOn(f, pt);
+      if (inBase(f, r.d)) { // over the tunnel: one gets on outside, at the nearer mouth
+        r = f.properties.base.map((d) => ({ d, pt: along(f.geometry.coordinates, f._cum, d) })).map((m) => ({ ...m, dist: haversine(m.pt, pt) })).reduce((a, b) => (b.dist <= a.dist ? b : a));
+      }
       // Prefer a national route when one passes close by, so trips start on the main network.
       r.score = r.dist + (f.properties.tier === 'local' ? 1.5 : 0);
       if (!best || r.score < best.r.score) best = { f, r };
     }
+    // A town with one station of its own: one gets on there, not where the line passes nearest (Anse-Rouge). A city with several stations stays as it is.
+    const gates = best ? plan.features.filter((g) => g.properties.category === 'station' && placeKey(g.properties.city) === placeKey(pl.properties.name)) : [];
+    const gate = gates.length === 1 && projectOn(best.f, gates[0].geometry.coordinates);
+    if (gate && gate.dist < 0.05) best.r = { ...gate, dist: haversine(gates[0].geometry.coordinates, pt) };
     if (best && best.r.dist < 5) cuts.get(best.f).push({ d: best.r.d, pt: best.r.pt, place: pl.properties.id, access: best.r.dist });
   }
   for (const f of lines) {
@@ -3820,7 +4014,7 @@ function runTrip(move) {
           <button class="leg-row" data-item="${l.f.properties.id}">${rail ? lines.no(l.f.properties.id) : `<span class="ico-c">${ico(CAT_ICON[l.f.properties.category])}</span>`}<span class="t"><b>${esc(lines.title(l.f).text)}</b><small>${fmtMin(legMin(l))} · ${fmtKm(l.km)}</small></span>${ICONS.chev}</button></li>`;
       }).join('')}<li class="last"><b class="leg-at">${esc(cleanName(to))}</b></li></ol>
       <div class="actions"><button class="btn primary" id="tripFly">${ICONS.play} ${t('btn.fly')}</button></div>
-      ${tun > 0.5 || via > 0.5 ? `<p class="note">${t('trip.built', { tun: fmtKm(tun), via: fmtKm(via) })}</p>` : ''}
+      ${tun > 0.5 || via > 0.5 ? `<p class="note">${t(tun < 0.05 ? 'trip.builtVia' : via < 0.05 ? 'trip.builtTun' : 'trip.built', { tun: fmtKm(tun), via: fmtKm(via) })}</p>` : ''}
       ${ferry ? `<p class="note">${t('trip.ferry')}</p>` : ''}
       <p class="source">${t('trip.note')}</p></section>
     ${usesRail ? band(t('pic.trip'), [
@@ -3871,7 +4065,7 @@ function tourData() {
       islands: [['Île de la Tortue', [-72.8, 20.04], 1], ['La Gonâve', [-73.05, 18.84], 0], ['Cayemites', [-73.75, 18.61], 0], ['Île-à-Vache', [-73.63, 18.07], 1]].map(([n, p, side]) => ({ name: placeName(n), at: p, side })),
     },
     numbers: {
-      today: took.every((h) => h.now) ? whole(fmtMin(sum(took, (h) => h.now))) : '—', plan: whole(fmtMin(sum(took, (h) => h.train))), km: fmtKm(sum(R, (f) => f.properties.km)),
+      today: took.every((h) => h.now) ? whole(fmtMin(sum(took, (h) => h.now))) : '—', plan: whole(fmtMin(sum(took, (h) => h.train))), km: fmtKm(sum(R, ownKm)),
       tunnels: fmtN(sum(tunnelList(), (g) => g.list.length)), towns: count('newTown'), hospitals: count('healthGap'), people: fmtN(Math.round(hospital.people / 1000) * 1000), drink: count('waterPlant'), waste: count('sewagePlant'),
       hydro: count('hydro'), wind: count('wind'), solar: count('solar'), farms: count('agriHub'), campuses: count('researchAgri'), ports: count('portHub'),
     },
@@ -3906,7 +4100,7 @@ function openTourScreen() {
     },
   });
   window.__tour = me;
-  import('./tour.js?v=20261224b').then((m) => {
+  import('./tour.js?v=20261231a').then((m) => {
     if (me.gone) return;
     me.film = m.openTour(box, {
       ...data, t, v: TOUR_PICS, phone: PHONE.matches, still, no3d: still || saving,
@@ -4397,7 +4591,7 @@ function addRouteBadges() {
   map.addLayer({ id: 'route-badges-near', type: 'symbol', source: 'plan', minzoom: 9.6, filter: ['all', isLine, ['==', ['get', 'mode'], RAIL_MODE]], layout: { 'symbol-placement': 'line', 'symbol-spacing': 420, 'icon-image': ['concat', 'no-', ['get', 'id']], 'icon-rotation-alignment': 'viewport', 'icon-pitch-alignment': 'viewport', 'icon-size': 1.1, 'icon-padding': 40 } });
 }
 // Where along its line a number sits, when the middle is crowded.
-const BADGE_AT = { 2: 0.6, 4: 0.7, 35: 0.3, 47: 0.36 };
+const BADGE_AT = { 2: 0.6, 4: 0.7, 35: 0.3, 47: 0.22 };
 const isLight = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.62;
@@ -4488,7 +4682,7 @@ function syncBuildings() {
 // card's 3D view button frames it (centre, zoom, bearing), so the models are in sight.
 // Views start on the sunlit side (the sun in models3d.js is in the east-south-east), close enough that a
 // 40 m plane or a 130 m ship is more than a speck, then the slow orbit takes over.
-const MODEL_SITE = { station: 'Gonaïves · Porte Saint-Marc', line: 'Saint-Marc to Gonaïves', view: { center: [-72.67594, 19.4296], zoom: 18.4, bearing: 215, pitch: 68 } };
+const MODEL_SITE = { station: 'Gonaïves · Porte Saint-Marc', view: { center: [-72.67594, 19.4296], zoom: 18.4, bearing: 215, pitch: 68 } };
 const MODEL_PLACES = [
   { type: 'rail', name: MODEL_SITE.station, view: MODEL_SITE.view },
   // The airport's view is worked out from the runway in resolveModelPlaces (the terminal, its planes and its square).
@@ -4507,11 +4701,155 @@ const MODEL_PLACES = [
   { type: 'drink', item: 'd2350', center: [-72.65356, 19.40602], brg: 75, view: { zoom: 17.7, bearing: -30, pitch: 60 }, walk: [-140, -106, 128, 110] },
   { type: 'campus', item: 'd2620', center: [-72.63369, 19.24414], brg: 47, view: { center: [-72.6344, 19.2450], zoom: 17.3, bearing: -52, pitch: 58 }, walk: [-145, -29, 145, 231] },
 ];
+// Stations on steep ground stand on high pillars (models3d.js): seen from a little further off, so that all of it is in the picture.
+// `turn`: seen from the other side, where a hill stands in the way.
+const STATION_VIEWS = { 310: { zoom: 17.6 }, 336: { zoom: 17.6, phone: { zoom: 18.2 } } };
+// The station house (red roof, small square) beside the platform (decision by the Desk, 2026-12-24): 74 m back from the station point,
+// left of the line, unless named here. null: none, the ground is steep, or a line or water is in the way. side -1: right of the line.
+// 308 stands on route 40, whose places one can see one after another: its track runs on into the route's line. 403 stands at the end of 34; 33 runs on through it.
+const STATION_LINES = { 308: 'PAP to Hinche', 403: 'Jean-Rabel to Anse-Rouge' };
+const STATION_HOUSES = { 309: null, 310: null, 314: null, 322: null, 332: null, 334: null, 336: null, 306: { u: -50, side: -1 }, 308: { u: -74, side: -1 }, 313: { u: -74, side: -1 }, 316: { u: -100, side: -1 }, 318: { u: -100, side: 1 }, 319: { u: -74, side: -1 }, 320: { u: -50, side: -1 }, 323: { u: -74, side: -1 }, 325: { u: -100, side: 1 }, 329: { u: -50, side: 1 }, 330: { u: -50, side: -1 }, 331: { u: -100, side: -1 }, 338: { u: -50, side: -1 }, 378: { u: -100, side: -1 }, 403: { u: -100, side: -1 } };
+// The finished 3D places along a route (way3d.js), in the order one meets them. km: along the line. Found with
+// tools/look/places/spots.mjs 40: each mouth at the nearest good hillside to where the tunnel begins or ends in data/numbers.json
+// (km `hole`), `up`: how high the way lies over the ground there. turn, zoom, pitch: how the camera looks, turned from the line's direction.
+const LINE_PLACES = {
+  40: [
+    { kind: 'station', id: 308 },
+    { kind: 'mouth', key: 'in1', at: 17.697, into: 1, hole: 9.17, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out1', at: 26.87, into: -1, hole: 9.17, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'river', key: 'river', at: 37.532, up: 24, ends: [37.307, 38.817] },
+    { kind: 'viaduct', key: 'viaduct', at: 42.362, up: 29, turn: -50, zoom: 17.2, pitch: 72 },
+    { kind: 'mouth', key: 'in2', at: 48.349, into: 1, hole: 9.76, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out2', at: 58.106, into: -1, hole: 9.76, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'station', id: 323 },
+  ],
+  // No tunnels on 2 and 7: their high bridges near the towns, found with tools/look/places/cand.mjs. near: the town, for the name. sea: the shore lies right (1) of the line, no trees there.
+  2: [
+    { kind: 'station', id: 336 },
+    { kind: 'viaduct', key: 'petit', near: 'Petit-Goâve', at: 22.9, up: 30, turn: -50, zoom: 17.2, pitch: 72 },
+    { kind: 'viaduct', key: 'grand', near: 'Grand-Goâve', at: 32.9, up: 48, turn: -50, zoom: 17, pitch: 72 },
+    { kind: 'river', key: 'river', at: 57.55, up: 11, turn: -50, zoom: 17.4, pitch: 70 },
+    { kind: 'viaduct', key: 'gressier', near: 'Gressier', at: 64.1, up: 42, turn: -50, zoom: 17, pitch: 72 },
+    { kind: 'station', id: 306 },
+  ],
+  7: [
+    { kind: 'station', id: 319 },
+    { kind: 'viaduct', key: 'first', near: 'Saint-Marc', at: 1.3, up: 14, sea: 1, turn: -50, zoom: 17.4, pitch: 70 },
+    { kind: 'viaduct', key: 'arcahaie', near: 'Arcahaie', at: 40.7, up: 15, turn: -50, zoom: 17.4, pitch: 70 },
+    { kind: 'viaduct', key: 'cabaret', near: 'Cabaret', at: 60.6, up: 24, turn: -50, zoom: 17.2, pitch: 72 },
+    { kind: 'river', key: 'river', at: 82.41, up: 11, turn: -50, zoom: 17.4, pitch: 70 },
+    { kind: 'station', id: 307 },
+  ],
+  // With tunnels: each entrance at the best hillside near the place in the data (tools/look/places/mouths.mjs), hole: km between the two as drawn.
+  // reach: only so many km of track are built, where rising ground further out would lift it high above the entrance (tools/look/places/stand.mjs).
+  // also: a second route on the same track there, its line gives way, too.
+  // over, raise: one long low bridge: further rivers under it, and the stretch where it stays above the flat wet land (deckFloor in lineway.js).
+  // next: the other tunnel begins or ends so near (km) that one piece of open track joins the two. river: the river's name, where the plan's own marker stands further off.
+  // On its low way (docs/route-45-low-way.md): two tunnels instead of five.
+  45: [
+    { kind: 'station', id: 335 },
+    { kind: 'mouth', key: 'in1', at: 0.67, into: 1, hole: 2.68, reach: 0.4, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out1', at: 3.35, into: -1, hole: 2.68, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'viaduct', key: 'negres', near: 'Fond-des-Nègres', at: 22.3, up: 19, turn: -50, zoom: 17.2, pitch: 72 },
+    { kind: 'viaduct', key: 'aquin', near: 'Aquin', at: 41.4, up: 71, turn: -50, zoom: 16.7, pitch: 72 },
+    { kind: 'mouth', key: 'in2', at: 55.55, into: 1, hole: 3.25, reach: 0.6, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out2', at: 58.8, into: -1, hole: 3.25, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'viaduct', key: 'cavaillon', near: 'Cavaillon', at: 74.2, up: 56, turn: -50, zoom: 16.9, pitch: 72 },
+    { kind: 'river', key: 'river', river: 'Rivière de Cavaillon', at: 78.96, up: 73, turn: -50, zoom: 16.9, pitch: 72 },
+    { kind: 'station', id: 317 },
+  ],
+  35: [
+    { kind: 'station', id: 315 },
+    { kind: 'mouth', key: 'in', at: 7.082, into: 1, hole: 1.95, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out', at: 9.034, into: -1, hole: 1.95, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'viaduct', key: 'gros', near: 'Gros-Morne', at: 15, up: 72, turn: -50, zoom: 16.7, pitch: 72 },
+    { kind: 'viaduct', key: 'bassin', near: 'Bassin-Bleu', at: 41.844, up: 43, turn: -50, zoom: 17, pitch: 72 },
+    { kind: 'river', key: 'river', river: 'Trois-Rivières', at: 49.9, reach: 1.9, up: 62, ends: [48.94, 51.6] },
+    { kind: 'station', id: 332 },
+  ],
+  42: [
+    { kind: 'station', id: 322 },
+    { kind: 'viaduct', key: 'first', near: 'Saint-Marc', at: 5.5, up: 43, turn: -50, zoom: 16.6, pitch: 72 },
+    { kind: 'river', key: 'river', at: 17.76, up: 11, turn: -50, zoom: 17.4, pitch: 70 },
+    { kind: 'viaduct', key: 'petite', near: "Petite-Rivière-de-l'Artibonite", at: 25.4, up: 31, turn: -50, zoom: 16.6, pitch: 72 },
+    { kind: 'mouth', key: 'in1', at: 31.746, into: 1, hole: 16.26, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out1', at: 48.005, into: -1, hole: 16.26, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'viaduct', key: 'maissade', near: 'Maïssade', at: 61.38, up: 25, turn: -50, zoom: 17.2, pitch: 72 },
+    { kind: 'station', id: 325 },
+  ],
+  // On its low valley way (docs/route-46-valley.md) route 46 has no long tunnel: its highest bridge, the one near Saint-Michel, one near Maïssade.
+  46: [
+    { kind: 'station', id: 313 },
+    { kind: 'viaduct', key: 'high', at: 19.94, up: 40, ends: [19.42, 20.46] },
+    { kind: 'viaduct', key: 'michel', near: "Saint-Michel-de-l'Attalaye", at: 35.7, up: 43, ends: [34.84, 36.52] },
+    { kind: 'viaduct', key: 'maissade', near: 'Maïssade', at: 67.46, up: 19, ends: [67.16, 67.7] },
+    { kind: 'station', id: 324 },
+  ],
+  // The first bridge and entrance out of Gonaïves: until 2026-12-29 they were listed under route 46, which ran on the same track.
+  31: [
+    { kind: 'station', id: 313 },
+    { kind: 'viaduct', key: 'high', at: 17.68, up: 63, ends: [17.36, 18.28] },
+    { kind: 'mouth', key: 'in1', at: 18.854, into: 1, hole: 16.55, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out1', at: 35.4, into: -1, hole: 16.55, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'viaduct', key: 'limbe', near: 'Limbé', at: 43.7, up: 29, ends: [43.16, 44.14] },
+  ],
+  1: [
+    { kind: 'station', id: 330 },
+    { kind: 'viaduct', key: 'corail', near: 'Corail', at: 23.712, up: 26, turn: -50, zoom: 17.3, pitch: 72 },
+    { kind: 'viaduct', key: 'pestel', near: 'Pestel', at: 35.312, up: 78, ends: [34.692, 35.812] },
+    { kind: 'mouth', key: 'in1', at: 40.202, into: 1, hole: 2.38, ends: [39.922, 40.202], turn: -48 },
+    { kind: 'mouth', key: 'out1', at: 42.582, into: -1, hole: 2.38, reach: 1.1, cover: 0.16, ends: [42.582, 42.742], turn: -48 },
+    { kind: 'mouth', key: 'in2', at: 44.352, into: 1, hole: 2.21, reach: 0.6, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out2', at: 46.562, into: -1, hole: 2.21, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'viaduct', key: 'baraderes', near: 'Baradères', at: 50.212, up: 82, turn: -50, zoom: 16.6, pitch: 72 },
+    { kind: 'river', key: 'anse', river: 'Grande Rivière de Nippes', at: 89.62, over: [91.07], raise: [89.4, 91.05], reach: 1.8, up: 14, ends: [89.15, 91.3] },
+    { kind: 'station', id: 335 },
+  ],
+  3: [
+    { kind: 'station', id: 316 },
+    { kind: 'viaduct', key: 'camp', near: 'Camp-Perrin', at: 18.16, up: 43, ends: [16.66, 18.98], turn: -50, zoom: 16.9, pitch: 72 },
+    { kind: 'mouth', key: 'in1', at: 21.17, into: 1, hole: 14.89, turn: -34, zoom: 17.9, pitch: 70 },
+    { kind: 'mouth', key: 'out1', at: 36.06, into: -1, hole: 14.89, turn: 214, zoom: 17.9, pitch: 70 },
+    { kind: 'river', key: 'jeremie', river: 'Rivière La Voldrogue', at: 59.9, over: [60.7], also: 1, up: 20, ends: [59.51, 61.36] },
+    { kind: 'station', id: 330 },
+  ],
+};
+// The tunnel an entrance of the list belongs to: the drawing may stand up to about 1.4 km from the place in the data.
+const wayTunnel = (id, x) => (tunnelList().find((g) => g.f.properties.id === id)?.list ?? []).map((k) => [Math.abs((x.into > 0 ? k.from : k.to) - x.at), k]).sort((a, b) => a[0] - b[0]).find(([d]) => d < 1.5)?.[1];
+// One camera rule for all: from above and far enough off to see the whole piece, as at route 41's bridge. `ends`: the km where it begins and ends
+// (tools/look/places/land.mjs), for an entrance the open end and the entrance, behind which its planted roof reaches `cover` km.
+function wayView(x, T) {
+  const DEG = Math.PI / 180, phone = PHONE.matches, box = map.getContainer(), W = box.clientWidth, H = box.clientHeight, left = phone ? 0 : leftCover();
+  const [a, b] = x.ends.map((d) => (d === x.at && x.into ? d + x.into * (x.cover ?? 0.07) : d)), o = T.at((a + b) / 2), k = Math.cos(o[1] * DEG);
+  const pts = Array.from({ length: 13 }, (_, i) => { const p = T.at(a + ((b - a) * i) / 12); return [(p[0] - o[0]) * 111320 * k, (p[1] - o[1]) * 110574, (x.up ?? 6) * Math.sin((i / 12) * Math.PI)]; });
+  const turn = x.turn ?? (phone ? -38 : -65), pitch = 60, bearing = Math.atan2(pts[12][0] - pts[0][0], pts[12][1] - pts[0][1]) / DEG + (x.into < 0 ? 180 - turn : turn); // into a hill one looks at the entrance, also where the train comes out
+  const [s, c, sp, cp] = [Math.sin(bearing * DEG), Math.cos(bearing * DEG), Math.sin(pitch * DEG), Math.cos(pitch * DEG)], far = 1.5 * H; // far: the camera's distance in pixels
+  const room = { x0: left - W / 2 + (phone ? 16 : 45), x1: W / 2 - (phone ? 16 : 75), y0: 200 - H / 2, y1: H / 2 - 110 }, most = phone ? 16.4 : 16.9;
+  let e = 0, n = 0, zoom = 15; // moved and drawn nearer until the whole piece lies in the free part of the screen
+  for (let i = 0; i < 24; i++) {
+    const px = 2 ** zoom / (78271.517 * k), q = pts.map(([pe, pn, up]) => { const r = ((pe - e) * c - (pn - n) * s) * px, f = ((pe - e) * s + (pn - n) * c) * px, u = up * px, g = far / Math.max(far / 4, far + f * sp - u * cp); return [r * g, (f * cp + u * sp) * g]; });
+    const [x0, x1, y0, y1] = [0, 1].flatMap((j) => [Math.min(...q.map((v) => v[j])), Math.max(...q.map((v) => v[j]))]);
+    const r = ((x0 + x1 - room.x0 - room.x1) / 2 / px) * 0.8, f = ((y0 + y1 - room.y0 - room.y1) / 2 / px / cp) * 0.6;
+    e += r * c + f * s; n += f * c - r * s;
+    zoom = Math.min(most, zoom + 0.7 * Math.log2(Math.min((room.x1 - room.x0) / (x1 - x0), (room.y1 - room.y0) / Math.max(y1 - y0, 1))));
+  }
+  return { center: [o[0] + e / (111320 * k), o[1] + n / 110574], zoom, pitch, bearing };
+}
+// The 3D places of route `id` for models3d.js, with their views.
+function wayPlaces(id) {
+  const f = plan.features.find((x) => x.properties.id === id), T = wayTrack(f.geometry.coordinates), DEG = Math.PI / 180;
+  return LINE_PLACES[id].filter((x) => x.kind !== 'station').map((x) => {
+    if (x.ends) { const view = wayView(x, T); return { ...x, type: 'way', id: `${id}-${x.key}`, route: id, props: f.properties, coords: f.geometry.coordinates, also: x.also && plan.features.find((q) => q.properties.id === x.also), km: x.hole ? x.hole / 2 : 0, center: view.center, radius: 0.02, view }; }
+    const bearing = T.heading(x.at) / DEG + x.turn, c = T.at(x.at), d = (x.up ?? 6) * Math.tan(x.pitch * DEG) * 0.8; // aimed past the deck by its height, so that the deck comes to the middle of the screen
+    const center = [c[0] + (Math.sin(bearing * DEG) * d) / (111320 * Math.cos(c[1] * DEG)), c[1] + (Math.cos(bearing * DEG) * d) / 110574];
+    return { ...x, type: 'way', id: `${id}-${x.key}`, route: id, props: f.properties, coords: f.geometry.coordinates, also: x.also && plan.features.find((q) => q.properties.id === x.also), km: x.hole ? x.hole / 2 : 0, center: c, radius: 0.015, view: { center, zoom: x.zoom, pitch: x.pitch, bearing } };
+  });
+}
 let modelPlaces = null;
 function resolveModelPlaces() {
   const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
   const nearest = (kind, at) => dev.features.filter((f) => f.properties.kind === kind && f.geometry.type === 'Point').sort((a, b) => d2(a.geometry.coordinates, at) - d2(b.geometry.coordinates, at))[0];
-  return MODEL_PLACES.flatMap((p) => {
+  return [...Object.keys(LINE_PLACES).flatMap((id) => wayPlaces(+id)), ...MODEL_PLACES.flatMap((p) => {
     if (typeof p.item === 'string') {
       const place = { ...p, item: devById.get(p.item), radius: 0.03 };
       if (!place.item) return [];
@@ -4526,13 +4864,44 @@ function resolveModelPlaces() {
       return [place, { type: 'rail', id: '-town', name: '-', center: stop, station: stop, radius: 0.03, line: [...way.slice(0, i), stop] }];
     }
     if (p.type === 'rail') {
-      const st = plan.features.find((f) => f.properties.name === MODEL_SITE.station && f.geometry.type === 'Point');
-      const ln = plan.features.find((f) => f.properties.name === MODEL_SITE.line && f.geometry.type === 'LineString');
-      if (!st || !ln) return null;
-      const c = st.geometry.coordinates;
-      let line = ln.geometry.coordinates;
-      if (d2(line[0], c) < d2(line.at(-1), c)) line = [...line].reverse(); // the line ends at the station
-      return { ...p, center: c, radius: 0.06, station: c, line };
+      const routes = new Map(plan.features.filter((f) => f.geometry.type === 'LineString').map((f) => [f.properties.name, f]));
+      const all = plan.features.filter((f) => f.properties.category === 'station' && f.geometry.type === 'Point').map((st) => {
+        // Every station of the plan: the same one, at the end of the first of its lines that reaches it.
+        const c = st.geometry.coordinates, name = st.properties.name;
+        const first = (st.properties.serves ?? '').split(' · ')[0];
+        const route1 = routes.get(STATION_LINES[st.properties.id] ?? first);
+        let line = route1?.geometry.coordinates;
+        if (!line) return null;
+        if (d2(line[0], c) < d2(line.at(-1), c)) line = [...line].reverse(); // the line ends at the station
+        const join = LINE_PLACES[route1.properties.id] ? { route: route1.properties.id, props: route1.properties, coords: route1.geometry.coordinates, last: line === route1.geometry.coordinates } : null;
+        const own = STATION_HOUSES[st.properties.id], house = own === undefined ? { u: -74, side: 1 } : own;
+        const end = STATION_LINES[st.properties.id] ? line.at(-1) : c, rail = { type: 'rail', name, center: end, station: end, line, house, join };
+        return name === MODEL_SITE.station ? { ...rail, view: p.view, radius: 0.06 } : { ...rail, id: `-${st.properties.id}`, ring: true, radius: 0.015, own: STATION_VIEWS[st.properties.id] };
+      }).filter(Boolean);
+      // The view of the first one (Gonaïves), taken along with the line's direction, serves for all.
+      const towards = ({ center: c, line }) => {
+        const k = Math.cos((c[1] * Math.PI) / 180), m = ([x, y]) => [(x - c[0]) * 111320 * k, (y - c[1]) * 110540];
+        let b = m(line.at(-2));
+        for (let i = line.length - 2; i >= 0; i--) { // the point 150 m down the line, the length of the platform
+          const q = m(line[i]), r = m(line[i + 1]), dq = Math.hypot(...q), dr = Math.hypot(...r);
+          if (dq >= 150) { const s = (150 - dr) / (dq - dr); b = [r[0] + (q[0] - r[0]) * s, r[1] + (q[1] - r[1]) * s]; break; }
+        }
+        return { a: Math.atan2(-b[0], -b[1]), k, m };
+      };
+      const first = all.find((x) => x.view);
+      if (!first) return all;
+      const o = towards(first), [e, n] = o.m(first.view.center);
+      const u = e * Math.sin(o.a) + n * Math.cos(o.a), v = e * Math.cos(o.a) - n * Math.sin(o.a);
+      return all.map((x) => {
+        const { a, k } = towards(x);
+        // With a station house: looking along the train to the house behind it, from the other side of the track.
+        if (x.house) {
+          const { u: hu, side } = x.house, U = hu + 6, W = -13 * side; // W: metres to the right of the line
+          return { ...x, view: { zoom: 18.35, pitch: 62, bearing: (a * 180) / Math.PI - 142 * side, phone: { zoom: 19 }, center: [x.center[0] + (U * Math.sin(a) + W * Math.cos(a)) / (111320 * k), x.center[1] + (U * Math.cos(a) - W * Math.sin(a)) / 110540] } };
+        }
+        if (x.view) return x;
+        return { ...x, view: { ...first.view, ...(x.own ? { zoom: x.own.zoom, pitch: 60, phone: x.own.phone } : {}), bearing: first.view.bearing + (x.own?.turn ?? 0) + ((a - o.a) * 180) / Math.PI, center: [x.center[0] + (u * Math.sin(a) + v * Math.cos(a)) / (111320 * k), x.center[1] + (u * Math.cos(a) - v * Math.sin(a)) / 110540] } };
+      });
     }
     if (p.type === 'airport') {
       const hub = nearest('airportHub', p.at);
@@ -4555,7 +4924,7 @@ function resolveModelPlaces() {
     if (!f) return null;
     const c = p.type === 'ship' ? p.dock : f.geometry.coordinates;
     return { ...p, center: c, radius: p.type === 'wind' ? 0.05 : 0.04, item: f };
-  }).filter(Boolean);
+  }).filter(Boolean)];
 }
 // The 3D-view framing for a plan item that has models, if any.
 function modelView(f) {
@@ -4565,24 +4934,138 @@ function modelView(f) {
   const v = p?.view && { center: p.center, ...p.view, ...(PHONE.matches ? p.view.phone : {}) };
   return v ? { center: v.center, zoom: v.zoom - wider, bearing: v.bearing, pitch: v.pitch, clear: p.brg != null || p.type === 'rail' } : null; // clear: centred beside the panel
 }
+let models3D = null;
 function maybeLoadModels() {
   if (maybeLoadModels.started || map.getZoom() < 12.5 || !plan) return;
   modelPlaces ??= resolveModelPlaces();
   const c = map.getCenter();
   if (!modelPlaces.some((p) => Math.abs(c.lng - p.center[0]) < p.radius + 0.03 && Math.abs(c.lat - p.center[1]) < p.radius + 0.03)) return;
   maybeLoadModels.started = true;
-  import('./models3d.js?v=20261224b')
+  import('./models3d.js?v=20261231a')
     .then((m) => {
-      m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
+      models3D = m.addModels3D(map, { places: modelPlaces, before: 'labels-lines-local', reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
       // Labels are never hidden by 3D objects, so the modelled line's name would print across its own station
       // and train. Up close, that one name steps aside.
-      map.setPaintProperty('labels-lines', 'text-opacity', ['step', ['zoom'], 1, 16.5, ['case', ['==', ['get', 'name'], MODEL_SITE.line], 0, 1]]);
+      map.setPaintProperty('labels-lines', 'text-opacity', ['step', ['zoom'], 1, 16.5, ['case', ['in', ['get', 'name'], ['literal', plan.features.filter((f) => f.properties.category === 'station').flatMap((f) => f.properties.serves.split(' · '))]], 0, 1]]);
       map.setPaintProperty('dev-labels', 'text-opacity', ['step', ['zoom'], 1, 15.5, ['case', ['in', ['get', 'id'], ['literal', MODEL_PLACES.map((p) => p.item ?? p.place).filter(Boolean)]], 0, 1]]);
     })
     .catch((e) => console.warn('3D models not loaded:', e));
 }
 
 // ---------------------------------------------------------------------------
+// The 3D places of a route one after another (LINE_PLACES), from its page: its stations at the ends, and between them the tunnel, the
+// viaduct, the bridge. Between a tunnel's two mouths one goes through it with the train (tunnel3d.js).
+var wayAt = null; // { id, i } while it is open
+var wayAsk = 0; // the latest tap wins
+const waySite = (x) => models3D?.sites.find((s) => s.type === 'way' && s.id === `${wayAt?.id}-${x.key}`);
+function wayName(id, x) {
+  if (x.kind === 'station') return displayName(byId.get(x.id).properties);
+  if (x.kind === 'mouth') { const n = wayTunnel(id, x); return n ? `${t('tunnels.n', { n: n.n })} · ${fmtKm(n.km)}` : ''; }
+  if (x.kind === 'viaduct') return t('cap3d.bridge') + (x.near ? ` · ${placeName(x.near)}` : '');
+  if (x.river) return bridgeOver(x.river);
+  const c = modelPlaces.find((p) => p.id === `${id}-${x.key}`).center, near = plan.features.filter((f) => f.properties.category === 'rivercross').map((f) => [Math.hypot(f.geometry.coordinates[0] - c[0], f.geometry.coordinates[1] - c[1]), f]).sort((a, b) => a[0] - b[0])[0];
+  return near?.[0] < 0.01 ? bridgeOver(near[1].properties.river) : t('cap3d.bridge');
+}
+// The train along the line passes the place `sec` seconds from now.
+function sendTrain(site, sec) { if (site?.pass) site.start = performance.now() - (site.pass - sec) * 1000; }
+async function wayReady(x, ask, ms = 12000) {
+  for (let i = 0; i < ms / 100; i++) { if (ask !== wayAsk) return null; const s = waySite(x); if (s?.state === 'ready') return s; if (s?.state === 'failed') return null; await new Promise((ok) => setTimeout(ok, 100)); }
+  return null;
+}
+const wayCam = (x) => {
+  const p = x.kind === 'station' ? modelView(byId.get(x.id)) : x.ends ? wayView(x, wayTrack(byId.get(wayAt.id).geometry.coordinates)) : modelPlaces.find((m) => m.id === `${wayAt.id}-${x.key}`).view;
+  return { center: p.center, zoom: p.zoom - (x.kind !== 'station' && !x.ends && PHONE.matches ? 0.15 : 0), pitch: p.pitch, bearing: p.bearing };
+};
+async function wayFly(cam, ask, opts = {}) {
+  // The flight keeps the ground height it starts with: read the exact one first (as in orbit3D).
+  const h = await Promise.race([groundAt(cam.center), new Promise((ok) => setTimeout(ok, 1200))]);
+  if (ask !== wayAsk) return;
+  if (h != null) map.jumpTo({ elevation: h });
+  map.flyTo({ ...cam, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 3200, essential: true, ...opts });
+}
+async function openWay(id, i) {
+  const steps = LINE_PLACES[id], x = steps[i], was = wayAt?.id === id ? steps[wayAt.i] : null;
+  if (!x) return;
+  if (!$('#cap3dBar').hidden) closeCap3d();
+  stopFly();
+  orbit3D.stop?.();
+  modelPlaces ??= resolveModelPlaces();
+  if (!state.terrain) toggleTerrain();
+  lendPhoto();
+  clearPadding();
+  document.body.classList.add('in3d');
+  map.setLayoutProperty('route-badges-near', 'visibility', 'none'); // no number plates standing on the track
+  const ask = ++wayAsk;
+  wayAt = { id, i };
+  tunnel3d?.close();
+  tunnelOverlay(false);
+  $('#wayBar').hidden = false;
+  syncWayBar();
+  if (was?.kind === 'mouth' && was.into > 0 && x.kind === 'mouth' && x.into < 0) return throughTunnel(was, x, ask);
+  await wayFly(wayCam(x), ask);
+  if (x.kind === 'station' || ask !== wayAsk) return;
+  sendTrain(await wayReady(x, ask), x.into > 0 ? 7 : 4);
+}
+// Behind the train into the mouth, through the tunnel in 3D (a long tunnel in less time, with its real length on the label), and out
+// at the other end, where the train comes out, too. Both changes happen in the dark of the mouth or in the daylight at its end.
+async function throughTunnel(a, b, ask) {
+  const f = byId.get(wayAt.id), T = wayTrack(f.geometry.coordinates), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sec = wayTunnel(wayAt.id, a), out = wayCam(b);
+  const inside = sec && openTunnel(sec), over = () => wayFly(out, ask);
+  if (!inside) return over();
+  const site = await wayReady(a, ask, 2500);
+  if (ask !== wayAsk) return;
+  sendTrain(site, 2.2);
+  map.easeTo({ center: T.beside(a.at + 0.012, 9), zoom: PHONE.matches ? 19.3 : 19.8, pitch: 78, bearing: deg(T.heading(a.at)), duration: calm ? 0 : 4200, essential: true });
+  await new Promise((ok) => setTimeout(ok, calm ? 100 : 3900));
+  for (let i = 0; i < 60 && !inside.ride && !inside.failed && ask === wayAsk; i++) await new Promise((ok) => setTimeout(ok, 100));
+  if (ask !== wayAsk) return;
+  if (!inside.ride) return over();
+  inside.show(true);
+  const secs = Math.min(inside.seconds, LINE_PLACES[wayAt.id].filter((x) => x.into > 0).length > 2 ? 9 : 16); // a route with many tunnels goes through each one faster
+  let t0 = null, there = false;
+  const step = (now) => {
+    if (ask !== wayAsk || inside.failed) return;
+    t0 ??= now;
+    const u = Math.min(1, (now - t0) / 1000 / secs);
+    if (inside.ride.lost) { inside.close(); tunnelOverlay(false); return over(); }
+    inside.ride.frame(u);
+    inside.sync();
+    tunnelOverlay(true, `${fmtKm(u * sec.km)} / ${fmtKm(sec.km)}`); // the bar below names the tunnel
+    if (u > 0.3 && !there) { // the other end gets ready while we are inside
+      there = true;
+      groundAt(out.center).then((h) => { if (ask === wayAsk) map.jumpTo({ ...out, zoom: out.zoom + 0.5, ...(h != null ? { elevation: h } : {}) }); });
+    }
+    if (u < 1) return void requestAnimationFrame(step);
+    sendTrain(waySite(b), 0.4);
+    inside.close();
+    tunnelOverlay(false);
+    map.easeTo({ ...out, duration: calm ? 0 : 3500, essential: true });
+  };
+  requestAnimationFrame(step);
+}
+function syncWayBar() {
+  if (!wayAt) return;
+  const steps = LINE_PLACES[wayAt.id];
+  $('#wayName').textContent = wayName(wayAt.id, steps[wayAt.i]);
+  $('#wayCount').textContent = `${wayAt.i + 1} / ${steps.length}`;
+  $('#wayPrev').hidden = wayAt.i === 0;
+  $('#wayNext').hidden = wayAt.i === steps.length - 1;
+}
+function closeWay() {
+  wayAsk++;
+  wayAt = null;
+  tunnel3d?.close();
+  tunnelOverlay(false);
+  document.body.classList.remove('in3d');
+  map.setLayoutProperty('route-badges-near', 'visibility', 'visible');
+  returnPhoto();
+  $('#wayBar').hidden = true;
+}
+$('#wayPrev').addEventListener('click', () => openWay(wayAt.id, wayAt.i - 1));
+$('#wayNext').addEventListener('click', () => openWay(wayAt.id, wayAt.i + 1));
+$('#wayClose').addEventListener('click', closeWay);
+
 // Close-up 3D of route 41's main bridge (cap3d.js). It loads on a tap, or when you zoom in on the bridge.
 // ---------------------------------------------------------------------------
 var cap3d = null;
@@ -4601,7 +5084,7 @@ function ensureCap3d() {
   if (cap3d) return Promise.resolve(cap3d);
   const r41 = plan?.features.find((f) => f.properties.id === 41);
   if (!r41) return Promise.resolve(null);
-  cap3dPromise ??= import('./cap3d.js?v=20261224b')
+  cap3dPromise ??= import('./cap3d.js?v=20261231a')
     .then((m) => (cap3d = m.addCapCorridor3D(map, {
       route41: r41,
       markerId: plan.features.find((f) => f.properties.category === 'rivercross' && Math.hypot(f.geometry.coordinates[0] + 72.1752, f.geometry.coordinates[1] - 19.5917) < 0.01)?.properties.id,
@@ -4659,6 +5142,7 @@ function renderCap3dTel(tel) {
 }
 
 function syncCap3dBarText() {
+  syncWayBar();
   const rideBtn = $('#cap3dRideBtn');
   if (rideBtn) {
     const on = !!cap3d?.riding;
@@ -4693,6 +5177,7 @@ function stopCap3dRide() {
 }
 
 async function openCap3d(spot) {
+  if (wayAt) closeWay();
   if (spot !== 'ride' && !CAP3D_ACTIVE[spot]) return;
   if (spot === 'ride' && cap3d?.riding) { stopCap3dRide(); return; }
   stopFly();

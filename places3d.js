@@ -1050,6 +1050,36 @@ function townClose(S, blocks) {
 }
 
 // ---------------------------------------------------------------------------
+// The station house of the map's stations: the new town's (red roof, clock tower) with a small paved square, in a light
+// version. u = along the railway, v = to the platform's side of it; the house stands at (u0, 21) on a terrace level with the track.
+// ---------------------------------------------------------------------------
+async function stationHouse({ brg, side, u0, id, bare = false }, ctx, K) { // bare: without the palms
+  const S = new Place(ctx, K, brg), r = (S.r = dice(77)), n = side; // n: 1 = the square lies to the left of the line, -1 = to the right
+  const c = u0, box = (a, b, z, w) => [c + a, Math.min(b * n, w * n), c + z, Math.max(b * n, w * n)];
+  S.stand(c, 21 * n, n > 0 ? Math.PI : 0, 0); // its front (-y) looks at the square
+  S.plinth(-24, -9.5, 24, 13, 0.4, '#d8c7a6'); S.box(-20, -7, 20, 7, 0.4, 7, '#f7f3e9', { side: 'shops', floor: 6.6, bay: 5, top: null });
+  S.hip(-22, -9, 22, 9, 7, 3.6, '#c8102e', 1.2); S.box(-3.4, -3.4, 3.4, 3.4, 7, 15.5, '#f7f3e9', { top: null }); S.round(0, 0, 5.2, 0.2, 15.5, 19, '#c8102e', { n: 4, mat: 'ribs', dark: 1 });
+  for (const k of [-1, 1]) { // a clock on the front and one over the platform
+    const y = (a) => k * a;
+    S.box(-1.3, Math.min(y(3.4), y(3.5)), 1.3, Math.max(y(3.4), y(3.5)), 11.4, 14, '#fbfaf5', { foot: false }); S.box(-0.08, Math.min(y(3.5), y(3.56)), 0.08, Math.max(y(3.5), y(3.56)), 12.6, 13.8, '#222', { foot: false }); S.box(-0.08, Math.min(y(3.5), y(3.56)), 0.9, Math.max(y(3.5), y(3.56)), 12.6, 12.76, '#222', { foot: false });
+  }
+  for (const [a, b] of [[-3.45, 0], [3.45, 0]]) S.box(a - 0.05, -1.3, a + 0.05, 1.3, 11.4, 14, '#fbfaf5', { foot: false });
+  for (const u of [-22, -11, 11, 22]) { S.prop('lamp', c + u, 34 * n, (n * Math.PI) / 2); S.prop('planter', c + u, 38 * n); }
+  for (const u of [-16.5, 16.5]) S.prop('bench', c + u, 38 * n, n > 0 ? 0 : Math.PI);
+  for (const [u, a] of [[-24, 0], [-17, 0], [19, 0]]) S.prop('taptap', c + u, 47.5 * n, a);
+  S.car(c + 9, 47.5 * n, 0, '#2c7fd6'); S.car(c + 27, 47.5 * n, 0, '#e8e6e0');
+  if (!bare) for (const [u, v, k] of [[-30, 33, 1], [30, 33, 1.1], [-30, 43, 0.9], [30, 43, 1], [-28, 13, 0.95], [28, 13, 1.05]]) S.palms.push([c + u, v * n, k]);
+  for (let i = 0; i < 5; i++) { const u = r.in(-18, 18); S.person([c + u, 34 * n], [c + u * 0.4, 44 * n]); }
+  for (let i = 0; i < 6; i++) S.person([c + r.in(-22, 22), r.in(33, 43) * n, r() * TAU]);
+  await S.paint(`m3d-rail-square${id}`, box(-37, 4, 37, 58), 6, 3, (g) => {
+    R(g, '#d8c7a6', ...box(-33, 8, 33, 54)); g.strokeStyle = 'rgba(160,120,80,0.35)'; g.lineWidth = 0.35;
+    for (let i = -33; i <= 33; i += 6) { g.beginPath(); g.moveTo(c + i, 8 * n); g.lineTo(c + i, 54 * n); g.stroke(); }
+    for (let i = 8; i <= 54; i += 6) { g.beginPath(); g.moveTo(c - 33, i * n); g.lineTo(c + 33, i * n); g.stroke(); }
+    R(g, '#4b4e52', ...box(-37, 45, 37, 54)); dash(g, c - 37, 49.6 * n, c + 37, 49.6 * n, 0.2);
+  });
+  return S.finish({});
+}
+// ---------------------------------------------------------------------------
 // Farm hub. u = away from the railway, v = along it.
 // ---------------------------------------------------------------------------
 // What only a visitor on foot sees at the farm: people at work, rows of maize and plantain, lamps, benches.
@@ -2113,5 +2143,5 @@ async function port({ brg }, ctx0, K) {
   return { ...done, ctx };
 }
 
-export const GROW = { forest, materials, dice, speckle, GRASS, DRY };
-export const BUILD = { town, farm, water, dam, clinic, drink, campus, airport, port };
+export const GROW = { carShape, forest, materials, dice, speckle, GRASS, DRY };
+export const BUILD = { stationHouse, town, farm, water, dam, clinic, drink, campus, airport, port };

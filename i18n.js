@@ -1,6 +1,6 @@
-import { DEV } from './i18n-dev.js?v=20261224b';
-import { UX } from './i18n-ux.js?v=20261224b';
-import { NET } from './i18n-net.js?v=20261224b';
+import { DEV } from './i18n-dev.js?v=20261231a';
+import { UX } from './i18n-ux.js?v=20261231a';
+import { NET } from './i18n-net.js?v=20261231a';
 
 // Interface translations. Place and route names from the plan are proper names and stay as written.
 // Languages: the five most spoken in the Americas, including Haitian Creole.
@@ -55,6 +55,12 @@ const S = {
     "why.faster": "About {n}× faster by train.",
     "why.climb": "Today's road climbs to {top} m (about {climb} m of climbing in all).",
     "why.tunnels": "It goes through {tunnel} of tunnels and {viaduct} of bridges and viaducts, so trains and trucks pass under the mountains instead of climbing over them.",
+    "why.base": "Between the two ends stands a mountain about {peak} m high. That is why the route needs one long, straight tunnel of {tunnel}. A long tunnel costs a lot, but with it the way is {saved} shorter than today's road and never climbs above {high} m.",
+    "why.baseShort": "Beside the lake stands a hill up to {peak} m high. The route goes under it in one short tunnel of {tunnel}, well above the water, and never climbs above {high} m.",
+    "why.valley": "The planned route goes through a low valley, so it needs no long tunnel and never climbs above {high} m.",
+    "why.coast": "The planned route follows the coast and low hills, so it needs no long tunnel and never climbs above {high} m.",
+    "why.base2": "Two high mountains stand in the way, the higher one about {peak} m. That is why the route needs two long, straight tunnels, {tunnel} in all. Two tunnels cost more than one, but with them the way is {saved} shorter than today's road and never climbs above {high} m. With only the first tunnel it would be {more} longer and climb to {top} m.",
+    "why.base2b": "Two high mountains stand in the way, the higher one about {peak} m. That is why the route needs two long, straight tunnels, {tunnel} in all. Two tunnels cost more than one, but with them the way is {saved} shorter than today's road and never climbs above {high} m.",
     "why.direct": "Today's road winds: it is {n}× longer than a straight line between the two ends. The corridor takes a more direct line.",
     "why.same": "Today's road already follows about the same line. The gain is a 4-lane highway with a railway beside it: faster, safer and open in bad weather.",
     "why.show": "Show today's road on the map",
@@ -150,6 +156,9 @@ const S = {
     'prof.climb': 'Climb',
     'prof.steepest': 'Steepest',
     'prof.noteTunnel': 'Ground surface along the drawn line. Trains would pass under the high section through the {tunnel}, so the real track grade is much gentler.',
+    "prof.noteBase": "The coloured line is the planned track. The grey shape is the land, with the mountain the tunnel goes under. All of it is estimated from the terrain; nobody has studied the rock yet.",
+    "prof.noteValley": "The coloured line is the planned track. The grey shape is the land. All of it is estimated from the terrain; nobody has studied the ground yet.",
+    "prof.noteBase2": "The coloured line is the planned track. The grey shape is the land, with the mountains the two tunnels go under. All of it is estimated from the terrain; nobody has studied the rock yet.",
     'prof.note': 'Ground surface along the drawn line (not an engineered grade).',
     'prof.nearSea': 'Starts near sea level',
     'prof.lowest': 'Lowest {m}',
@@ -207,6 +216,12 @@ const S = {
     "why.faster": "Unas {n} veces más rápida en tren.",
     "why.climb": "La carretera actual sube hasta {top} m (unos {climb} m de subida en total).",
     "why.tunnels": "Pasa por {tunnel} de túneles y {viaduct} de puentes y viaductos: trenes y camiones cruzan bajo las montañas en lugar de subirlas.",
+    "why.base": "Entre los dos extremos hay una montaña de unos {peak} m de altura. Por eso la ruta necesita un solo túnel largo y recto de {tunnel}. Un túnel largo cuesta mucho, pero con él el camino es {saved} más corto que la carretera actual y nunca sube de {high} m.",
+    "why.baseShort": "Junto al lago hay un cerro de hasta {peak} m de altura. La ruta pasa por debajo en un túnel corto de {tunnel}, bastante por encima del agua, y nunca sube de {high} m.",
+    "why.valley": "La ruta prevista pasa por un valle bajo: no necesita ningún túnel largo y nunca sube de {high} m.",
+    "why.coast": "La ruta prevista sigue la costa y unas colinas bajas: no necesita ningún túnel largo y nunca sube de {high} m.",
+    "why.base2": "En el camino hay dos montañas altas; la mayor tiene unos {peak} m. Por eso la ruta necesita dos túneles largos y rectos, {tunnel} en total. Dos túneles cuestan más que uno, pero con ellos el camino es {saved} más corto que la carretera actual y nunca sube de {high} m. Solo con el primer túnel sería {more} más largo y subiría hasta {top} m.",
+    "why.base2b": "En el camino hay dos montañas altas; la mayor tiene unos {peak} m. Por eso la ruta necesita dos túneles largos y rectos, {tunnel} en total. Dos túneles cuestan más que uno, pero con ellos el camino es {saved} más corto que la carretera actual y nunca sube de {high} m.",
     "why.direct": "La carretera actual da muchas vueltas: es {n} veces más larga que una línea recta entre los dos extremos. La troncal va más directa.",
     "why.same": "La carretera actual ya sigue casi la misma línea. La ganancia es una autopista de 4 carriles con un ferrocarril al lado: más rápida, más segura y abierta con mal tiempo.",
     "why.show": "Ver la carretera actual en el mapa",
@@ -302,6 +317,9 @@ const S = {
     'prof.climb': 'Ascenso',
     'prof.steepest': 'Pendiente máx.',
     'prof.noteTunnel': 'Superficie del terreno sobre la línea dibujada. Los trenes pasarían bajo el tramo alto por el {tunnel}, así que la pendiente real de la vía es mucho más suave.',
+    "prof.noteBase": "La línea de color es la vía prevista. La forma gris es el terreno, con la montaña bajo la que pasa el túnel. Todo es una estimación a partir del terreno; nadie ha estudiado todavía la roca.",
+    "prof.noteValley": "La línea de color es la vía prevista. La forma gris es el terreno. Todo es una estimación a partir del relieve; nadie ha estudiado todavía el suelo.",
+    "prof.noteBase2": "La línea de color es la vía prevista. La forma gris es el terreno, con las montañas bajo las que pasan los dos túneles. Todo es una estimación a partir del terreno; nadie ha estudiado todavía la roca.",
     'prof.note': 'Superficie del terreno sobre la línea dibujada (no es una pendiente de diseño).',
     'prof.nearSea': 'Empieza cerca del nivel del mar',
     'prof.lowest': 'Mínimo {m}',
@@ -359,6 +377,12 @@ const S = {
     "why.faster": "Cerca de {n} vezes mais rápido de trem.",
     "why.climb": "A estrada atual sobe até {top} m (cerca de {climb} m de subida no total).",
     "why.tunnels": "Passa por {tunnel} de túneis e {viaduct} de pontes e viadutos: trens e caminhões passam por baixo das montanhas em vez de subi-las.",
+    "why.base": "Entre as duas pontas há uma montanha de cerca de {peak} m de altura. Por isso a rota precisa de um único túnel longo e reto de {tunnel}. Um túnel longo custa caro, mas com ele o caminho fica {saved} mais curto que a estrada atual e nunca sobe acima de {high} m.",
+    "why.baseShort": "Ao lado do lago há um morro de até {peak} m de altura. A rota passa por baixo dele em um túnel curto de {tunnel}, bem acima da água, e nunca sobe acima de {high} m.",
+    "why.valley": "A rota planejada passa por um vale baixo: não precisa de nenhum túnel longo e nunca sobe acima de {high} m.",
+    "why.coast": "A rota planejada segue a costa e colinas baixas: não precisa de nenhum túnel longo e nunca sobe acima de {high} m.",
+    "why.base2": "Há duas montanhas altas no caminho; a maior tem cerca de {peak} m. Por isso a rota precisa de dois túneis longos e retos, {tunnel} no total. Dois túneis custam mais que um, mas com eles o caminho fica {saved} mais curto que a estrada atual e nunca sobe acima de {high} m. Só com o primeiro túnel, seria {more} mais longo e subiria até {top} m.",
+    "why.base2b": "Há duas montanhas altas no caminho; a maior tem cerca de {peak} m. Por isso a rota precisa de dois túneis longos e retos, {tunnel} no total. Dois túneis custam mais que um, mas com eles o caminho fica {saved} mais curto que a estrada atual e nunca sobe acima de {high} m.",
     "why.direct": "A estrada atual faz muitas curvas: é {n} vezes mais longa que uma linha reta entre as duas pontas. O eixo segue uma linha mais direta.",
     "why.same": "A estrada atual já segue quase a mesma linha. O ganho é uma rodovia de 4 faixas com uma ferrovia ao lado: mais rápida, mais segura e aberta com mau tempo.",
     "why.show": "Ver a estrada atual no mapa",
@@ -454,6 +478,9 @@ const S = {
     'prof.climb': 'Subida',
     'prof.steepest': 'Inclinação máx.',
     'prof.noteTunnel': 'Superfície do terreno ao longo da linha desenhada. Os trens passariam sob o trecho alto pelo {tunnel}, então a inclinação real da via é bem mais suave.',
+    "prof.noteBase": "A linha colorida é a via planejada. A forma cinza é o terreno, com a montanha por baixo da qual o túnel passa. Tudo é uma estimativa a partir do terreno; ninguém estudou a rocha ainda.",
+    "prof.noteValley": "A linha colorida é a via planejada. A forma cinza é o terreno. Tudo é uma estimativa a partir do relevo; ninguém estudou o solo ainda.",
+    "prof.noteBase2": "A linha colorida é a via planejada. A forma cinza é o terreno, com as montanhas por baixo das quais os dois túneis passam. Tudo é uma estimativa a partir do terreno; ninguém estudou a rocha ainda.",
     'prof.note': 'Superfície do terreno ao longo da linha desenhada (não é uma inclinação de projeto).',
     'prof.nearSea': 'Começa perto do nível do mar',
     'prof.lowest': 'Mínimo {m}',
@@ -511,6 +538,12 @@ const S = {
     "why.faster": "Environ {n} fois plus rapide en train.",
     "why.climb": "La route actuelle monte jusqu'à {top} m (environ {climb} m de montée au total).",
     "why.tunnels": "Il passe par {tunnel} de tunnels et {viaduct} de ponts et viaducs : trains et camions passent sous les montagnes au lieu de les gravir.",
+    "why.base": "Entre les deux bouts se dresse une montagne d’environ {peak} m de haut. C’est pourquoi il faut un seul long tunnel, bien droit, de {tunnel}. Un long tunnel coûte cher, mais grâce à lui le trajet fait {saved} de moins que la route actuelle et ne monte jamais au-dessus de {high} m.",
+    "why.baseShort": "Au bord du lac se dresse une colline qui monte jusqu’à {peak} m. La route passe dessous par un court tunnel de {tunnel}, bien au-dessus de l’eau, et ne monte jamais au-dessus de {high} m.",
+    "why.valley": "Le trajet prévu passe par une vallée basse : il n’a besoin d’aucun long tunnel et ne monte jamais au-dessus de {high} m.",
+    "why.coast": "Le trajet prévu suit la côte et des collines basses : il n’a besoin d’aucun long tunnel et ne monte jamais au-dessus de {high} m.",
+    "why.base2": "Deux hautes montagnes barrent le chemin ; la plus haute fait environ {peak} m. C’est pourquoi il faut deux longs tunnels, bien droits, {tunnel} en tout. Deux tunnels coûtent plus cher qu’un seul, mais grâce à eux le trajet fait {saved} de moins que la route actuelle et ne monte jamais au-dessus de {high} m. Avec le premier tunnel seulement, il ferait {more} de plus et monterait jusqu’à {top} m.",
+    "why.base2b": "Deux hautes montagnes barrent le chemin ; la plus haute fait environ {peak} m. C’est pourquoi il faut deux longs tunnels, bien droits, {tunnel} en tout. Deux tunnels coûtent plus cher qu’un seul, mais grâce à eux le trajet fait {saved} de moins que la route actuelle et ne monte jamais au-dessus de {high} m.",
     "why.direct": "La route actuelle serpente : elle est {n} fois plus longue que la ligne droite entre les deux bouts. L’axe prend un tracé plus direct.",
     "why.same": "La route actuelle suit déjà à peu près le même tracé. Le gain : une autoroute à 4 voies avec une voie ferrée à côté, plus rapide, plus sûre et ouverte par mauvais temps.",
     "why.show": "Voir la route actuelle sur la carte",
@@ -606,6 +639,9 @@ const S = {
     'prof.climb': 'Montée',
     'prof.steepest': 'Pente max.',
     'prof.noteTunnel': 'Surface du terrain le long du tracé. Les trains passeraient sous la partie haute par le {tunnel} : la pente réelle de la voie est donc bien plus douce.',
+    "prof.noteBase": "La ligne en couleur est la voie prévue. La forme grise est le terrain, avec la montagne sous laquelle passe le tunnel. Tout est estimé d’après le relief ; personne n’a encore étudié la roche.",
+    "prof.noteValley": "La ligne en couleur est la voie prévue. La forme grise est le terrain. Tout est estimé d’après le relief ; personne n’a encore étudié le sol.",
+    "prof.noteBase2": "La ligne en couleur est la voie prévue. La forme grise est le terrain, avec les montagnes sous lesquelles passent les deux tunnels. Tout est estimé d’après le relief ; personne n’a encore étudié la roche.",
     'prof.note': "Surface du terrain le long du tracé (ce n'est pas une pente de projet).",
     'prof.nearSea': 'Commence près du niveau de la mer',
     'prof.lowest': 'Point bas {m}',
@@ -663,6 +699,12 @@ const S = {
     "why.faster": "Nan tren, w ap rive anviwon {n} fwa pi vit.",
     "why.climb": "Wout jodi a monte jiska {top} m (antou, li monte anviwon {climb} m).",
     "why.tunnels": "Li pase nan {tunnel} tinèl ak sou {viaduct} pon ak vyadik: tren ak kamyon pase anba mòn yo, yo pa bezwen monte yo.",
+    "why.base": "Ant 2 bout yo gen yon mòn ki gen anviwon {peak} m wotè. Se pou sa wout la bezwen yon sèl tinèl ki long e ki dwat: {tunnel}. Yon tinèl long koute chè, men avè l wout la gen {saved} mwens pase wout jodi a, e li pa janm monte pi wo pase {high} m.",
+    "why.baseShort": "Bò lak la gen yon mòn ki rive {peak} m wotè. Wout la pase anba l nan yon ti tinèl {tunnel}, byen wo anlè dlo a, e li pa janm monte pi wo pase {high} m.",
+    "why.valley": "Wout ki nan plan an pase nan yon vale ki ba: li pa bezwen okenn tinèl long, e li pa janm monte pi wo pase {high} m.",
+    "why.coast": "Wout ki nan plan an pase bò lanmè a ak nan ti mòn ki ba: li pa bezwen okenn tinèl long, e li pa janm monte pi wo pase {high} m.",
+    "why.base2": "Gen 2 gwo mòn sou wout la; sa ki pi wo a gen anviwon {peak} m wotè. Se pou sa wout la bezwen 2 tinèl ki long e ki dwat: {tunnel} antou. 2 tinèl koute pi chè pase yonn, men avèk yo wout la gen {saved} mwens pase wout jodi a, e li pa janm monte pi wo pase {high} m. Ak premye tinèl la sèlman, li t ap gen {more} anplis e li t ap monte jiska {top} m.",
+    "why.base2b": "Gen 2 gwo mòn sou wout la; sa ki pi wo a gen anviwon {peak} m wotè. Se pou sa wout la bezwen 2 tinèl ki long e ki dwat: {tunnel} antou. 2 tinèl koute pi chè pase yonn, men avèk yo wout la gen {saved} mwens pase wout jodi a, e li pa janm monte pi wo pase {high} m.",
     "why.direct": "Wout jodi a fè anpil detou: li {n} fwa pi long pase yon liy dwat ant 2 bout yo. Wout ki nan plan an pi dirèk.",
     "why.same": "Wout jodi a deja pase prèske menm kote a. Men, plan an pote yon otowout 4 vwa ak yon ray tren bò kote l: li pi rapid, li gen plis sekirite, epi li rete louvri lè gen move tan.",
     "why.show": "Montre wout jodi a sou kat la",
@@ -758,6 +800,9 @@ const S = {
     'prof.climb': 'Monte',
     'prof.steepest': 'Pi gwo pant',
     'prof.noteTunnel': "Sa se fòm tè a sou liy ki trase a. Tren yo t ap pase anba pati ki wo a, nan {tunnel}, kidonk vrè pant ray la pi dous anpil.",
+    "prof.noteBase": "Liy koulè a se ray yo jan yo nan plan an. Pati gri a se tè a, ak mòn tinèl la pase anba l la. Tout sa se yon estimasyon ki soti nan fòm tè a; pèsonn poko etidye wòch la.",
+    "prof.noteValley": "Liy koulè a se ray yo jan yo nan plan an. Pati gri a se tè a. Tout sa se yon estimasyon ki soti nan fòm tè a; pèsonn poko etidye tè a.",
+    "prof.noteBase2": "Liy koulè a se ray yo jan yo nan plan an. Pati gri a se tè a, ak mòn 2 tinèl yo pase anba yo. Tout sa se yon estimasyon ki soti nan fòm tè a; pèsonn poko etidye wòch la.",
     'prof.note': "Sa se fòm tè a sou liy ki trase a, se pa yon pant enjenyè kalkile.",
     'prof.nearSea': 'Li kòmanse toupre nivo lanmè',
     'prof.lowest': 'Pi ba {m}',
@@ -847,6 +892,36 @@ const SAID = {
   'Port-de-Paix to Île de la Tortue': ['Pòdepè – Latòti', ...Array(3).fill('Port-de-Paix – Île de la Tortue')],
   'Montrouis / St-Marc Corridor to Anse-à-Galets': ['Montrouis / Sen Mak – Ans Galèt', ...Array(3).fill('Montrouis / Saint-Marc – Anse-à-Galets')],
 };
+// "Bridge over ..." with the river's name inside the sentence, in each language: [Creole, Spanish, Portuguese, French, English].
+const OVER = {
+  'Artibonite River': ['rivyè Latibonit', 'el río Artibonito', 'o rio Artibonite', 'le fleuve Artibonite', 'the Artibonite River'],
+  'Momance River': ['rivyè Momance', 'el río Momance', 'o rio Momance', 'la rivière Momance', 'the Momance River'],
+  'Rivière Grise / Cul-de-Sac': ['rivyè Griz', 'el río Grise', 'o rio Grise', 'la rivière Grise', 'the Grise River'],
+  'Rivière de Cavaillon': ['rivyè Kavayon', 'el río Cavaillon', 'o rio Cavaillon', 'la rivière de Cavaillon', 'the Cavaillon River'],
+  'Rivière de la Grande-Anse': ['rivyè Grandans', 'el río Grande-Anse', 'o rio Grande-Anse', 'la rivière de la Grande-Anse', 'the Grande-Anse River'],
+  'Grande Rivière du Nord': ['Grann Rivyè dinò', 'el río Grande Rivière du Nord', 'o rio Grande Rivière du Nord', 'la Grande Rivière du Nord', 'the Grande Rivière du Nord'],
+  'Trois-Rivières': ['Twa Rivyè', 'el río Trois-Rivières', 'o rio Trois-Rivières', 'les Trois-Rivières', 'the Trois-Rivières'],
+  // The bridges of docs/water-crossings.md. The Creole names here are a first draft.
+  'Rivière Mancelle': ['rivyè Mansèl', 'el río Mancelle', 'o rio Mancelle', 'la rivière Mancelle', 'the Mancelle River'],
+  'Rivière La Voldrogue': ['rivyè Vòldwòg', 'el río Voldrogue', 'o rio Voldrogue', 'la rivière La Voldrogue', 'the Voldrogue River'],
+  'Grande Rivière de Nippes': ['Grann Rivyè Nip', 'el río Grande Rivière de Nippes', 'o rio Grande Rivière de Nippes', 'la Grande Rivière de Nippes', 'the Grande Rivière de Nippes'],
+  'Rivière La Digue': ['rivyè Ladig', 'el río La Digue', 'o rio La Digue', 'la rivière La Digue', 'the La Digue River'],
+  'Rivière Carpentier': ['rivyè Kapantye', 'el río Carpentier', 'o rio Carpentier', 'la rivière Carpentier', 'the Carpentier River'],
+  'Rivière des Anglais': ['rivyè Lèzangle', 'el río des Anglais', 'o rio des Anglais', 'la rivière des Anglais', 'the Anglais River'],
+  'Rivière de Tiburon': ['rivyè Tibiwon', 'el río Tiburon', 'o rio Tiburon', 'la rivière de Tiburon', 'the Tiburon River'],
+  'Rivière La Source': ['rivyè Lasous', 'el río La Source', 'o rio La Source', 'la rivière La Source', 'the La Source River'],
+  "Rivière L'Islet": ['rivyè Lilè', 'el río L’Islet', 'o rio L’Islet', 'la rivière L’Islet', 'the L’Islet River'],
+  'Grande Rivière': ['Grann Rivyè', 'el río Grande Rivière', 'o rio Grande Rivière', 'la Grande Rivière', 'the Grande Rivière'],
+  "Rivière de l'Acul": ['rivyè Lakil', 'el río Acul', 'o rio Acul', 'la rivière de l’Acul', 'the Acul River'],
+  'Grande Rivière de Jacmel': ['Grann Rivyè Jakmèl', 'el río Grande Rivière de Jacmel', 'o rio Grande Rivière de Jacmel', 'la Grande Rivière de Jacmel', 'the Grande Rivière de Jacmel'],
+  'Rivière Des Barres': ['rivyè Deba', 'el río Des Barres', 'o rio Des Barres', 'la rivière Des Barres', 'the Des Barres River'],
+  'Rivière au Bas de Sainte-Anne': ['rivyè Ba Sentàn', 'el río Bas de Sainte-Anne', 'o rio Bas de Sainte-Anne', 'la rivière au Bas de Sainte-Anne', 'the Bas de Sainte-Anne River'],
+  'Rivière Petit Bourg': ['rivyè Ti Bouk', 'el río Petit Bourg', 'o rio Petit Bourg', 'la rivière Petit Bourg', 'the Petit Bourg River'],
+  'Ravine du Sud': ['Ravin disid', 'el río Ravine du Sud', 'o rio Ravine du Sud', 'la Ravine du Sud', 'the Ravine du Sud'],
+  'Rivière Guayamouc': ['rivyè Gwayamouk', 'el río Guayamouc', 'o rio Guayamouc', 'la rivière Guayamouc', 'the Guayamouc River'],
+};
+export const RIVERS = Object.keys(OVER);
+export const bridgeOver = (river) => t('name.river') + (OVER[river]?.[SAID_AT[current] ?? 4] ?? river);
 const SAID_AT = { ht: 0, es: 1, pt: 2, fr: 3 };
 NAMES_HT['Belladère Border'] = SAID['Belladère Border'][0]; // also inside longer names; the others only when they stand alone
 // The same places written another way in the data.
@@ -860,7 +935,9 @@ const FIND_RX = namesRx(FIND_HT);
 // "Plaine des Gonaïves" and "Étang de Miragoâne" are French names of their own and stay whole.
 const toCreole = (s) => s.replace(SHOW_RX, (all, before, name, at) => (/(^|\s)d(e|es|u)$/i.test(s.slice(0, at)) ? all : before + NAMES_HT[name])).replace(/· Porte /g, '· Pòtay ');
 // A place name for the screen, in the current language. Not for names of organizations and buildings: those keep their own.
-export const placeName = (s) => (typeof s !== 'string' || current === 'en' ? s : Object.hasOwn(SAID, s) ? SAID[s][SAID_AT[current]] : current === 'ht' ? toCreole(s) : s);
+// Routes are called "Saint-Marc to Gonaïves" in the data: the other languages show a dash, as everywhere else between two towns.
+const dash = (s) => s.replace(/ to (?=\p{Lu})/gu, ' – ');
+export const placeName = (s) => (typeof s !== 'string' || current === 'en' ? s : Object.hasOwn(SAID, s) ? SAID[s][SAID_AT[current]] : dash(current === 'ht' ? toCreole(s) : s));
 // The same words with the Creole names in them, for the search ('' when there are none).
 const found = new Map();
 export function creoleWords(s) {

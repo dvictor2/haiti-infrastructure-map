@@ -1,5 +1,5 @@
 // Real 3D models at a few places in the plan, from free models made by 3D artists (see ASSET_CREDITS.md):
-//   rail     Gonaïves · Porte Saint-Marc station: platform, canopies, track, masts and a train that comes and goes
+//   rail     the stations (all 33 of the plan, and the new town's): platform, canopies, track, masts and a train that comes and goes
 //   airport  the new national airport (Petite-Rivière-de-l'Artibonite): an A320 lining up and taking off
 //   wind     a wind farm with turning blades
 //   solar    a block of solar panel rows
@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { t } from './i18n.js?v=20261224b';
+import { t } from './i18n.js?v=20261231a';
 
 const MODELS = 'assets/models/';
 const MIN_ZOOM = 14;
@@ -173,6 +173,7 @@ export function frame(origin) {
   const mPerUnit = 1 / o.meterInMercatorCoordinateUnits();
   return {
     height: ([e, n]) => heightAt(o.x + e / mPerUnit, o.y - n / mPerUnit),
+    heightsAt: (pts) => Promise.all([...new Set(pts.map(([e, n]) => `${Math.floor((o.x + e / mPerUnit) * HN)}/${Math.floor((o.y - n / mPerUnit) * HN)}`))].map((k) => heightTile(...k.split('/').map(Number)).done)),
     // Resolves when the heights within `d` metres are there (or cannot be had).
     heights: (d) => Promise.all([[-d, -d], [d, -d], [d, d], [-d, d], [0, 0]].map(([e, n]) => heightTile(Math.floor((o.x + e / mPerUnit) * HN), Math.floor((o.y - n / mPerUnit) * HN)).done)),
     toLocal: ([lng, lat]) => {
@@ -265,7 +266,58 @@ function placer(scene) {
 // Rail: station + train
 // ---------------------------------------------------------------------------
 const TRAIN = { cruise: 25, accel: 0.55, dwell: 25, approach: 2600, layover: 12 }; // m/s, m/s², s, m, s
-async function buildRail({ station, line, id = '' }, ctx) {
+// A station whose line bends just before it (`ring`, app.js): its platform needs 150 m of straight track. The straight part gets
+// as long as the line allows (`most` metres at most), and the train's way eases from the line into it. A straight line stays as it is.
+function straighten(pts, most = 300) {
+  const { L, at } = polyline(pts), e = at(L), towards = (s) => { const b = at(L - s), l = Math.hypot(e[0] - b[0], e[1] - b[1]); return [(e[0] - b[0]) / l, (e[1] - b[1]) / l]; };
+  const straight = (d) => { let s = 6; for (; s <= most; s += 6) { const q = at(L - s); if (Math.abs((q[0] - e[0]) * d[1] - (q[1] - e[1]) * d[0]) > 1.5) break; } return s - 6; };
+  let d = towards(60), tail = straight(d);
+  if (tail >= most) return { pts, tail: most };
+  if (tail < 150) d = towards(150), tail = 150;
+  const J = 160, a = at(L - tail - J), a0 = at(L - tail - J - 5), b = [e[0] - d[0] * tail, e[1] - d[1] * tail], k = J / 5;
+  const ease = Array.from({ length: 21 }, (_, i) => { const t = i / 20, u = t * t * (3 - 2 * t), g = t * (1 - t) * (1 - t), h = t * t * (t - 1); return [0, 1].map((x) => a[x] * (1 - u) + b[x] * u + g * (a[x] - a0[x]) * k + h * d[x] * J); });
+  let s = 0;
+  const before = pts.filter((q, i) => (s += i ? Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) : 0) < L - tail - J - 1);
+  return { pts: [...before, ...ease, e], tail };
+}
+// How a station lies on the ground as it is: a grade of 2 % at most, never under the ground. `bank`: how high it stands at most,
+// in metres; `low(u)`: how far the lowest ground is below it there.
+function bankOf({ pts, tail }, height, side = 1) {
+  const { L, at } = polyline(pts), e = at(L), b = at(L - 60), d = [(e[0] - b[0]) / 60, (e[1] - b[1]) / 60], all = [], top = [];
+  for (let u = -tail; u <= 0; u += 15) {
+    const row = [-8.8, -3, 0, 4.9].map((v) => height([e[0] + d[0] * u + d[1] * v * side, e[1] + d[1] * u - d[0] * v * side]) ?? 0);
+    all.push([u, Math.min(...row)]); top.push([u, Math.max(...row)]);
+  }
+  const n = top.length, su = top.reduce((x, p) => x + p[0], 0), sh = top.reduce((x, p) => x + p[1], 0);
+  const g = Math.max(-0.02, Math.min(0.02, (n * top.reduce((x, p) => x + p[0] * p[1], 0) - su * sh) / (n * top.reduce((x, p) => x + p[0] * p[0], 0) - su * su)));
+  const a = Math.max(...top.map(([u, h]) => h - g * u));
+  const low = (u) => { const i = Math.max(0, Math.min(all.length - 1, (u + tail) / 15)), k = Math.min(all.length - 2, Math.floor(i)); return a + g * u - all[k][1] - (all[k + 1][1] - all[k][1]) * (i - k); };
+  return { bank: Math.max(...all.map(([u, h]) => a + g * u - h)), low };
+}
+// A straight deck on pillars, top at height 0, from u = -tail to 0 and v = -8.8 to 4.9 (metres along and to the right).
+// `low(u)`: how far the ground is below it. The pillars stand every 25 m; where an end meets the ground it rests on a block in it.
+function pillars({ en, tail, low, turn }) {
+  const paint = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, metalness: 0 }), deck = paint(0xc3beb2), legs = paint(0xaaa598);
+  const block = (u, long, wide, top, bottom, m) => { // a block centred under the deck
+    const o = new THREE.Mesh(new THREE.BoxGeometry(wide, top - bottom, long), m), [e, n] = en(u, -1.95);
+    o.position.set(e, (top + bottom) / 2, -n);
+    o.rotation.y = yaw(turn);
+    o.frustumCulled = false;
+    return o;
+  };
+  const out = [block(-tail / 2, tail + 8, 13.7, -0.03, -1.6, deck), block(-tail / 2, tail + 8, 7, -1.6, -3, deck)];
+  for (const u of [-tail - 1, 1]) if (low(u) < 6) out.push(block(u, 5, 13.2, -1.6, -low(u) - 3, legs));
+  const n = Math.round(tail / 25);
+  for (let i = 0; i <= n; i++) {
+    const u = -tail + 2 + ((tail - 4) * i) / n, h = low(u) + 4;
+    out.push(block(u, 2.6 + h / 40, 6.4, -3, -h - 3, legs), block(u, 3 + h / 40, 10.5, -2.9, -4.3, deck));
+  }
+  return out;
+}
+// `house`: { u, side }: the station house and its square stand beside the platform, `u` metres along; side -1: platform, house and
+// square all lie to the right of the line instead of the left (where the left is taken).
+async function buildRail({ station, line, id = '', ring = false, house = null, join = null }, ctx) {
+  const flip = house?.side ?? 1;
   const [power, trailer, platform, ramp, canopy, track, mast, shelter, board] = await Promise.all(
     ['train-power-car', 'train-trailer-car', 'platform-island', 'platform-ramp', 'platform-canopy', 'track-6m', 'catenary-mast', 'platform-shelter', 'departure-board'].map(loadModel),
   );
@@ -277,10 +329,29 @@ async function buildRail({ station, line, id = '' }, ctx) {
   formation.matrixAutoUpdate = false;
   scene.add(formation);
   const P = placer(formation), PS = placer(scene);
-  const { L, at } = polyline(line.map(ctx.toLocal)); // the line ends at the station
+  // tail: metres of straight track; deep: how far down the bank's sides must reach. On a steep slope the track is as short as the platform allows.
+  // Where even that stands more than HIGH metres over the ground it stands on pillars (`over`), like a viaduct, not on a mountain of earth.
+  const HIGH = 12;
+  let way = line.map(ctx.toLocal), tail = 300, deep = 7, over = null;
+  if (ring) {
+    await ctx.heights(400);
+    let s = straighten(way), { bank, low } = bankOf(s, ctx.height, flip);
+    if (bank > 6 && s.tail > 150) {
+      s = straighten(way, 150);
+      ({ bank, low } = bankOf(s, ctx.height, flip));
+    }
+    if (join && s.pts.length !== way.length) { // a route with 3D places: its drawn line leads into this track
+      const { L, at } = polyline(s.pts), n = 20;
+      (await import('./way3d.js?v=20261231a')).joinStation(ctx.map, { ...join, id: `rail${id}`, far: (s.tail + 160) / 1000, pts: Array.from({ length: n + 1 }, (_, i) => ctx.toLngLat(at(L - s.tail - 160 * (1 - i / n))).toArray()) });
+    }
+    ({ pts: way, tail } = s);
+    if (bank > HIGH) over = low;
+    else deep = Math.max(7, Math.ceil(bank * 1.15 + 3));
+  }
+  const { L, at } = polyline(way); // the line ends at the station
   const end = at(L), back = at(L - 60);
   const dir = [(end[0] - back[0]) / 60, (end[1] - back[1]) / 60];
-  const right = [dir[1], -dir[0]];
+  const right = [dir[1] * flip, -dir[0] * flip];
   const fwd = yaw(heading(dir[0], dir[1])), bwd = fwd + Math.PI;
   // u = metres along the line (0 = station end, negative = back down the line), v = metres to the right.
   const en = (u, v) => [end[0] + dir[0] * u + right[0] * v, end[1] + dir[1] * u + right[1] * v];
@@ -289,28 +360,32 @@ async function buildRail({ station, line, id = '' }, ctx) {
   const RAIL_TOP = 0.55; // train wheels sit on the rails of the track model
   const PLAT_LEN = 132, PLAT_V = -(3.1 + 1.75); // platform edge 1.75 m from the track centre, on the left
   const platStart = -8 - PLAT_LEN; // the platform ends 8 m before the station point
-  P.instance(track, Array.from({ length: 50 }, (_, i) => M(-300 + i * 6, 0, 0, fwd)));
+  P.instance(track, Array.from({ length: tail / 6 }, (_, i) => M(-tail + i * 6, 0, 0, fwd)));
   P.instance(platform, Array.from({ length: PLAT_LEN / 6 }, (_, i) => M(platStart + i * 6, PLAT_V, 0, fwd)));
   P.place(ramp, M(platStart, PLAT_V, 0, bwd));
   P.instance(canopy, [0, 1, 2, 3].map((i) => M(platStart + 48 + i * 12, PLAT_V, 0, fwd)));
   P.place(shelter, M(platStart + 30, PLAT_V, 1.65, fwd));
   P.place(board, M(platStart + 106, PLAT_V, 1.65, fwd));
-  P.instance(mast, Array.from({ length: 7 }, (_, i) => M(-290 + i * 48, 3.4, 0, fwd)));
+  P.instance(mast, Array.from({ length: 7 }, (_, i) => -290 + i * 48).filter((u) => u > -tail).map((u) => M(u, 3.4, 0, fwd)));
 
   // The bank the formation stands on: a ballast-coloured bed whose sides run down into the ground, so nothing
   // hangs in the air where the land falls away. Top v = -8.8..4.9, sides at 1:1, tapering out at the far end.
-  {
-    const TOP = [-8.8, 4.9], U0 = -304, U1 = 4, D = 7;
+  if (over) formation.add(...pillars({ en, tail, low: over, turn: heading(dir[0], dir[1]) }));
+  else {
+    const TOP = [-8.8, 4.9], U0 = -tail - 4, U1 = 4, D = deep, OUT = ring ? 0.3 : D > 7 ? 7 + (D - 7) * 0.25 : D; // a high bank is a wall, not a hill
     const c = (u, v, h) => { const [e, n] = en(u, v); return [e, h, -n]; };
     const t = [c(U0, TOP[0], -0.03), c(U1, TOP[0], -0.03), c(U1, TOP[1], -0.03), c(U0, TOP[1], -0.03)];
-    const b = [c(U0 - 3 * D, TOP[0] - D, -D), c(U1 + D, TOP[0] - D, -D), c(U1 + D, TOP[1] + D, -D), c(U0 - 3 * D, TOP[1] + D, -D)];
+    const b = [c(U0 - 3 * OUT, TOP[0] - OUT, -D), c(U1 + OUT, TOP[0] - OUT, -D), c(U1 + OUT, TOP[1] + OUT, -D), c(U0 - 3 * OUT, TOP[1] + OUT, -D)];
     const quads = [[t[0], t[3], t[2], t[1]], [t[0], t[1], b[1], b[0]], [t[1], t[2], b[2], b[1]], [t[2], t[3], b[3], b[2]], [t[3], t[0], b[0], b[3]]];
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(quads.flatMap(([p, q, r, w]) => [p, q, r, p, r, w]).flat(), 3));
-    geo.computeVertexNormals();
-    const bank = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8f8672, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
-    bank.frustumCulled = false;
-    formation.add(bank);
+    // The stations of the plan stand on ballast between concrete walls, like the ends of route 41's bridge: nothing round them but the map.
+    for (const [list, color] of ring ? [[quads.slice(0, 1), 0x9a978f], [quads.slice(1), 0xc9c5bc]] : [[quads, 0x8f8672]]) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap(([p, q, r, w]) => [p, q, r, p, r, w]).flat(), 3));
+      geo.computeVertexNormals();
+      const bank = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, side: THREE.DoubleSide }));
+      bank.frustumCulled = false;
+      formation.add(bank);
+    }
   }
   // Soft shade on the platform under each canopy.
   for (let i = 0; i < 4; i++) {
@@ -322,8 +397,8 @@ async function buildRail({ station, line, id = '' }, ctx) {
   const side = SHADOW_DIR[0] * right[0] + SHADOW_DIR[1] * right[1] < 0 ? -1 : 1; // which side the shadow falls
   const edge = side < 0 ? -13.5 : 9.5;
   groundLayers(ctx, `m3d-rail-ground${id}`, [
-    { k: 'pad', ring: [en(-328, -13.5), en(11, -13.5), en(11, 9.5), en(-328, 9.5)], c: '#8f8672', o: 0.8 },
-    { k: 'shadow', line: [en(-322, edge), en(8, edge)], w: 6, o: 0.25 },
+    ...(over || ring ? [] : [{ k: 'pad', ring: [en(-tail - 28, -13.5), en(11, -13.5), en(11, 9.5), en(-tail - 28, 9.5)], c: '#8f8672', o: 0.8 }]),
+    { k: 'shadow', line: [en(-tail - (ring ? 4 : 22), ring && !over ? edge * 0.6 : edge), en(8, ring && !over ? edge * 0.6 : edge)], w: 6, o: 0.25 },
   ]);
 
   // The grade line: height a + b * u, the straight line closest to the ground along the last 300 m, lifted so
@@ -332,7 +407,7 @@ async function buildRail({ station, line, id = '' }, ctx) {
   const grade = { a: 0, b: 0, at: (u) => grade.a + grade.b * u, last: -1e9 };
   const fit = () => {
     const pts = [];
-    for (let u = -300; u <= 0; u += 20) pts.push([u, Math.max(...[-8, -3, 0, 4].map((v) => ctx.ground(en(u, v))))]);
+    for (let u = -tail; u <= 0; u += 20) pts.push([u, Math.max(...[-8, -3, 0, 4].map((v) => ctx.ground(en(u, v))))]);
     const n = pts.length, su = pts.reduce((x, p) => x + p[0], 0), sh = pts.reduce((x, p) => x + p[1], 0);
     const suu = pts.reduce((x, p) => x + p[0] * p[0], 0), suh = pts.reduce((x, p) => x + p[0] * p[1], 0);
     const b = Math.max(-0.02, Math.min(0.02, (n * suh - su * sh) / (n * suu - su * su)));
@@ -367,16 +442,43 @@ async function buildRail({ station, line, id = '' }, ctx) {
     if (t < runT * 2 + TRAIN.dwell) return sStop - toGo(runT * 2 + TRAIN.dwell - t); // leaving the way it came
     return null;
   };
+  // The house stands level with the track and steps down to the square, which lies on the ground as it is.
+  let home = null;
+  if (house) {
+    await ctx.heights?.(400);
+    fit();
+    const across = (p) => [(p[0] - end[0]) * dir[0] + (p[1] - end[1]) * dir[1], -((p[0] - end[0]) * right[0] + (p[1] - end[1]) * right[1])];
+    const own = { ...ctx, scale: () => `${ctx.scale()}|${grade.a.toFixed(1)}`, ground: (p) => { const g = ctx.ground(p), [u, v] = across(p); return v < 30 ? Math.max(g, grade.at(u)) : g; } };
+    const { BUILD } = await import('./places3d.js?v=20261231a');
+    home = await BUILD.stationHouse({ brg: (heading(dir[0], dir[1]) * 180) / Math.PI, side: flip, u0: house.u, id, bare: ring }, own, KIT);
+    home.place.root.position.set(end[0], 0, -end[1]);
+    scene.add(home.place.root);
+  }
   const q = new THREE.Quaternion();
   return {
     scene,
     // Start with the train braking into the station (about 20 s from stopping), so the first look shows it arriving.
     t0: tCruise + 25,
+    // On leaving: what belongs to this station alone. The models themselves are shared by all stations and stay.
+    free: () => {
+      if (home) scene.remove(home.place.root), home.free();
+      const shared = new Set();
+      for (const g of [power, trailer, platform, ramp, canopy, track, mast, shelter, board]) g.traverse((o) => o.isMesh && shared.add(o.geometry));
+      scene.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
+        if (!o.isMesh || shared.has(o.geometry)) return;
+        o.geometry.dispose();
+        o.material.dispose();
+      });
+      for (const k of ['pad', 'path', 'shadow']) if (ctx.map.getLayer(`m3d-rail-ground${id}-${k}`)) ctx.map.removeLayer(`m3d-rail-ground${id}-${k}`);
+      if (ctx.map.getSource(`m3d-rail-ground${id}`)) ctx.map.removeSource(`m3d-rail-ground${id}`);
+    },
     update(time) {
       if (performance.now() - grade.last > 1200) {
         grade.last = performance.now();
         fit();
       }
+      home?.update(time);
       const front = state(time);
       let s = front;
       for (const c of cars) {
@@ -385,8 +487,8 @@ async function buildRail({ station, line, id = '' }, ctx) {
         // Each car sits between its two ends on the line, so it follows curves.
         const a = at(s), b = at(s - c.len), mid = at(s - c.len / 2);
         // On the formation the car rides the rails; further out it runs on the ground, easing between the two.
-        const u = s - c.len / 2 - L, w = smooth(Math.max(0, Math.min(1, (u + 360) / 60)));
-        const h = (w < 1 ? (1 - w) * (ctx.ground(mid) + 0.2) : 0) + (w > 0 ? w * (grade.at(Math.max(u, -304)) + RAIL_TOP) : 0);
+        const u = s - c.len / 2 - L, w = smooth(Math.max(0, Math.min(1, (u + tail + 60) / 60)));
+        const h = (w < 1 ? (1 - w) * (ctx.ground(mid) + 0.2) : 0) + (w > 0 ? w * (grade.at(Math.max(u, -tail - 4)) + RAIL_TOP) : 0);
         c.o.position.set(mid[0], h, -mid[1]);
         c.o.quaternion.copy(q.setFromAxisAngle(Y, yaw(heading(a[0] - b[0], a[1] - b[1]) + (c.flip ? Math.PI : 0))));
         s -= c.len + 0.6;
@@ -405,7 +507,7 @@ async function buildAirport({ runway, item }, ctx0) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
   const rot = yaw(heading(dir[0], dir[1]));
-  const { BUILD, AIR, airliner } = await import('./places3d.js?v=20261224b');
+  const { BUILD, AIR, airliner } = await import('./places3d.js?v=20261231a');
   const term = await BUILD.airport({ brg: (Math.atan2(dir[0], dir[1]) * 180) / Math.PI + (AIR.side < 0 ? 0 : 180), len }, ctx0, KIT);
   const { scene, ctx } = term;
   const o = new THREE.Group(), plane = airliner(0); plane.rotation.y = -Math.PI / 2; o.add(plane); scene.add(o); // this one points along +Z
@@ -675,10 +777,10 @@ async function buildShip({ dock, sea }, ctx) {
 // The places drawn entirely in the browser live in their own file, fetched when the map is near one of them.
 // While a street walk covers the map (walk3d.js), the places under it are not drawn.
 export const HOLD = { on: false };
-export const KIT = { lights, loadModel, SHADOW_DIR, SHADOW_LEN };
-const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261224b').then((m) => m.BUILD[type](site, ctx, KIT));
+export const KIT = { lights, loadModel, groundLayers, SHADOW_DIR, SHADOW_LEN };
+const drawn = (type) => (site, ctx) => import('./places3d.js?v=20261231a').then((m) => m.BUILD[type](site, ctx, KIT));
 export const BUILDERS = { rail: buildRail, airport: buildAirport, wind: buildWind, solar: buildSolar, ship: (site, ctx) => (site.brg == null || (ctx.walk && !ctx.stroll) ? buildShip : drawn('port'))(site, ctx), // on the map and in the street walk (ctx.stroll): the whole port; in the tour's film: the ship alone, sailing in
-  town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus') };
+  town: drawn('town'), farm: drawn('farm'), water: drawn('water'), dam: drawn('dam'), clinic: drawn('clinic'), drink: drawn('drink'), campus: drawn('campus'), way: (site, ctx) => import('./way3d.js?v=20261231a').then((m) => m.way(site, ctx, KIT)) };
 
 // ---------------------------------------------------------------------------
 // The custom layer: renders each nearby place with its own origin.
@@ -795,6 +897,7 @@ export function addModels3D(map, { places, before, reducedMotion = false }) {
     if (map.getLayer(layer.id)) return;
     map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
   });
+  layer.sites = sites; // for the page: a place's train can be sent off when one arrives (way3d.js)
   window.__m3dSites = sites; // for tests and debugging
   map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
   const credit = () => `3D models: 3DAssets.dev (CC0), Sketchfab artists (CC BY 4.0) · <a href="https://github.com/dvictor2/haiti-infrastructure-map/blob/main/ASSET_CREDITS.md" target="_blank" rel="noopener">${t('tour.credits')}</a>`;
